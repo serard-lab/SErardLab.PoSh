@@ -54,7 +54,7 @@ Describe 'Line endings' {
     }
 
     It 'text files other than .cmd use LF only' {
-        $withCr = Get-ChildItem -LiteralPath $root -Recurse -File -Include *.ps1, *.psm1, *.md, *.yml, *.vsconfig, .gitattributes, .gitignore |
+        $withCr = Get-ChildItem -LiteralPath $root -Recurse -File -Include *.ps1, *.psm1, *.md, *.yml, *.vsconfig, *.txt, *.json, .gitattributes, .gitignore |
             Where-Object { $_.FullName -notmatch '\\\.git\\' -and [IO.File]::ReadAllText($_.FullName).Contains("`r") } |
             ForEach-Object { $_.Name }
         $withCr | Should -BeNullOrEmpty
@@ -96,6 +96,37 @@ Describe 'Visual Studio configurations' {
         $config.version | Should -Be '1.0'
         @($config.components).Count | Should -BeGreaterThan 0
         @($config.components | Where-Object { $_ -like 'Microsoft.VisualStudio.Workload.*' }).Count | Should -BeGreaterThan 0
+    }
+}
+
+Describe 'VS Code extension lists' {
+    It '<_> holds one <publisher>.<name>@<version> per line' -ForEach @('vscode-extensions.txt', 'vscode-insiders-extensions.txt') {
+        $entries = @(Get-Content -LiteralPath (Join-Path $root "data\$_") | Where-Object { $_.Trim() -and -not $_.StartsWith('#') })
+        $entries.Count | Should -BeGreaterThan 0
+        $entries | Where-Object { $_ -notmatch '^[\w-]+\.[\w-]+@\S+$' } | Should -BeNullOrEmpty
+    }
+}
+
+Describe 'Start menu pins' {
+    It 'start-pins.json lists the pins of start2.bin' {
+        Join-Path $root 'data\start2.bin' | Should -Exist
+        $pins = (Get-Content -LiteralPath (Join-Path $root 'data\start-pins.json') -Raw | ConvertFrom-Json).pinnedList
+        @($pins).Count | Should -BeGreaterThan 0
+        foreach ($pin in $pins) {
+            @($pin.PSObject.Properties.Name | Where-Object { $_ -in 'desktopAppLink', 'packagedAppId' }).Count | Should -Be 1
+        }
+    }
+}
+
+Describe 'Taskbar links' {
+    It 'taskbar-links.json lists links with a unique name and an https url' {
+        $links = @((Get-Content -LiteralPath (Join-Path $root 'data\taskbar-links.json') -Raw | ConvertFrom-Json).links)
+        $links.Count | Should -BeGreaterThan 0
+        foreach ($link in $links) {
+            $link.name | Should -Not -BeNullOrEmpty
+            $link.url | Should -Match '^https://'
+        }
+        @($links.name | Select-Object -Unique).Count | Should -Be $links.Count
     }
 }
 

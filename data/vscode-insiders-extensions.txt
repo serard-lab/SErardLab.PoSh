@@ -1,0 +1,37 @@
+# Visual Studio Code Insiders extensions, installed by scripts\Install-VSCodeExtensions.ps1.
+# Extracted on 2026-12-20 with: code-insiders --list-extensions --show-versions
+# One <publisher>.<name>@<version> per line; the version is only used with -ExactVersion.
+
+anthropic.claude-code@2.1.353
+christian-kohler.npm-intellisense@1.4.5
+davidanson.vscode-markdownlint@0.63.1
+dbaeumer.vscode-eslint@3.0.34
+donjayamanne.githistory@0.6.20
+eamodio.gitlens@2026.12.180408
+ellidiss.sysml-ellidiss@1.0.0
+firefox-devtools.vscode-firefox-debug@2.15.0
+frenchexdev.powershell-watchdog@0.6.1
+github.vscode-github-actions@0.32.3
+github.vscode-pull-request-github@0.189.2026121804
+italoalmeida.docker-and-podman-studio@1.5.1
+ms-azuretools.vscode-containers@2.5.3
+ms-dotnettools.csdevkit@11.12.10
+ms-dotnettools.csharp@11.10.7
+ms-dotnettools.vscode-dotnet-runtime@3.2.0
+ms-edgedevtools.vscode-edge-devtools@2.1.14
+ms-python.debugpy@2026.6.0
+ms-python.python@2026.15.2026121701
+ms-python.vscode-pylance@2026.4.1
+ms-python.vscode-python-envs@1.46.0
+ms-vscode-remote.remote-wsl@1.104.7
+ms-vscode.cmake-tools@1.26.6
+ms-vscode.cpp-devtools@0.10.1
+ms-vscode.cpptools-extension-pack@1.5.1
+ms-vscode.cpptools-themes@2.0.0
+ms-vscode.cpptools@1.36.0
+ms-vscode.powershell@2026.1.2
+ollama.ollama@0.0.14
+openai.chatgpt@26.51215.41732
+openai.codex-audio@26.1215.41732
+tooark.ark-format-powershell@1.2.7
+vizards.deepseek-v4-for-copilot@0.9.6
