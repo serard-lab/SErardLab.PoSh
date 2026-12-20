@@ -344,7 +344,7 @@ Pester 5 tests, in [`test/`](test/). Run them under PowerShell 7.7 or later (Pes
 
 The scripts are run in a new process under both Windows PowerShell 5.1 and PowerShell 7 wherever they claim to work with both. What would change the machine is replaced: `winget`, Defender and `powercfg` are mocked, Git remotes are local repositories in a test folder (`url.<base>.insteadOf`), the Git configuration goes to a test file (`GIT_CONFIG_GLOBAL`), and the USB drive is a test folder mounted with `subst`. `install.cmd` is not run as a whole: its PowerShell 7 extraction routine is run on its own.
 
-Tagged tests run on GitHub Actions only (`.github/workflows/tests.yml`, on every push and pull request to `develop` and `main`), since the runner is thrown away after the job:
+Tagged tests run on GitHub Actions only (`.github/workflows/tests.yml`, on pull requests to `develop` and `main`, or run by hand), since the runner is thrown away after the job:
 
 | Tag | What it does |
 | --- | --- |
