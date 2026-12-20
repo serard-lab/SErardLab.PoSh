@@ -14,27 +14,41 @@ Setup runs in three phases. Only the first one is manual; the second and third r
 
 ### Preparation: the USB drive
 
-Copy [`install.cmd`](install.cmd) to the root of the USB drive you use to install Windows (for example `D:\install.cmd`).
+Copy [`install.cmd`](install.cmd) to the root of the USB drive you use to install Windows (for example `D:\install.cmd`). [`Copy-InstallerToUsb.ps1`](#scriptscopy-installertousbps1) does it for you, finds the drive on its own, also copies PowerShell 7 to the drive, and edits the drive's `autounattend.xml` so that the setup starts by itself at the first sign-in:
 
-This file only launches the setup: it downloads the latest `bootstrap.ps1` from GitHub every time. The drive never needs updating, and no web browser is needed on the machine.
+```powershell
+.\scripts\Copy-InstallerToUsb.ps1
+```
+
+`install.cmd` only launches the setup: it downloads the latest `bootstrap.ps1` from GitHub every time, so no web browser is needed on the machine. Only the copy of PowerShell 7 ages: run the script again from time to time to refresh it.
 
 ### Phase 1: install Windows
 
 Install Windows 10 or 11 (tiny11 works), create your account (it must be an administrator of the machine) and connect the machine to the Internet, preferably over Ethernet: tiny11 does not always include the Wi-Fi driver.
 
-### Phase 2: Windows updates, with reboots
+### Phase 2: PowerShell 7, then Windows updates with reboots
 
 Sign in and double-click `D:\install.cmd`: it asks for administrator rights, then starts the bootstrap. You can remove the drive once the bootstrap has started.
 
 Without the drive, the same thing in one line, in a **Windows PowerShell console run as administrator** (`Win + R`, `powershell`, `Ctrl + Shift + Enter`):
 
 ```powershell
-irm https://raw.githubusercontent.com/serard-lab/SErardLab.PoSh/develop/bootstrap.ps1 | iex
+irm https://raw.githubusercontent.com/serard-lab/SErardLab.PoSh/main/bootstrap.ps1 | iex
 ```
 
-[`bootstrap.ps1`](bootstrap.ps1) copies the repository to `C:\ProgramData\SErardLab.PoSh`, then runs [`Update-Windows.ps1`](#scriptsupdate-windowsps1), which installs Windows updates. When a reboot is needed:
+[`bootstrap.ps1`](bootstrap.ps1) starts under Windows PowerShell 5.1, the only PowerShell on a fresh Windows, and leaves it as soon as it can:
 
-1. a scheduled task `\SErardLab.PoSh\Resume-WindowsUpdate` is created to restart the bootstrap;
+1. it copies the repository to `C:\ProgramData\SErardLab.PoSh`;
+2. it installs **PowerShell 7**, latest release, from the official zip published on GitHub (SHA-256 checked) into `C:\Program Files\PowerShell\7`, adds it to the machine `PATH` and to the Start menu; an older version found there is upgraded;
+3. it **restarts itself under `pwsh`**: everything that follows runs under PowerShell 7.
+
+Started from `install.cmd`, Windows PowerShell is not needed at all (except for the administrator rights prompt): `install.cmd` uses `pwsh` when it is already installed, or else installs it from the zip copied to the drive (checksum checked with `certutil`, extracted with `tar`), then starts the bootstrap directly under `pwsh`, which adds it to the `PATH` and the Start menu. Only when neither is available does the bootstrap go through Windows PowerShell as above. If GitHub cannot be reached for the zip, the bootstrap falls back on winget, when present.
+
+> The zip is used rather than the MSIX package (the only installer the latest releases ship besides the zip): MSIX installs PowerShell per user, in a sandbox that redirects some registry and file writes the setup relies on. The zip installation is not updated by Windows or the Store: run the bootstrap again to upgrade it (it then replaces the folder, once every `pwsh` window is closed).
+
+Then [`Update-Windows.ps1`](#scriptsupdate-windowsps1) installs Windows updates. When a reboot is needed:
+
+1. a scheduled task `\SErardLab.PoSh\Resume-WindowsUpdate` is created to restart the bootstrap under `pwsh`;
 2. the machine reboots after 30 seconds (`shutdown /a` to cancel);
 3. **sign in**: the bootstrap resumes on its own in a console and checks for updates again.
 
@@ -42,22 +56,28 @@ The cycle repeats until Windows is up to date (10 passes at most). The scheduled
 
 ### Phase 3: installation and configuration
 
-In the same console, the bootstrap goes on with:
+In the same console, still under PowerShell 7, the bootstrap goes on with:
 
-1. **winget**, if missing: registers App Installer, or else installs it through the [`Microsoft.WinGet.Client`](https://www.powershellgallery.com/packages/Microsoft.WinGet.Client) module (`Repair-WinGetPackageManager -Latest`);
-2. **PowerShell 7**, latest version available on winget (upgraded if already installed);
-3. [`Install-Winget.ps1`](#scriptsinstall-wingetps1), under Windows PowerShell 5.1: installs the software at pinned versions, Git included;
-4. [`Register-StartupApps.ps1`](#scriptsregister-startupappsps1), under PowerShell 7: GestureSign and AltSnap at startup;
-5. [`Initialize-Git.ps1`](#scriptsinitialize-gitps1), under PowerShell 7: global Git configuration.
+1. [Windows settings](#windows-settings): long paths, High performance power plan, hibernation;
+2. **winget**, if missing: installed through the [`Microsoft.WinGet.Client`](https://www.powershellgallery.com/packages/Microsoft.WinGet.Client) module (`Repair-WinGetPackageManager -Latest`);
+3. [`Install-WingetApps.ps1`](#scriptsinstall-wingetappsps1): installs the software at pinned versions, including Git and the Chrome and Firefox browsers;
+4. [`Register-StartupApps.ps1`](#scriptsregister-startupappsps1): GestureSign and AltSnap at startup;
+5. [`Initialize-Git.ps1`](#scriptsinitialize-gitps1): global Git configuration;
+6. [`Initialize-GitHub.ps1`](#scriptsinitialize-githubps1): GitHub CLI and SSH access. **This step needs you**: gh shows a one-time code to enter at <https://github.com/login/device>, from the machine or from your phone;
+7. [`Clone-Repositories.ps1`](#scriptsclone-repositoriesps1): clones the repositories into `C:\code` over SSH (skipped if step 6 failed);
+8. [`Fix-WindowsDefender.ps1`](#windows-settings): Microsoft Defender exclusions for development (skipped when Defender is absent). It comes last because it only excludes folders that exist.
 
-If winget cannot be installed, the bootstrap stops. Otherwise, a failed step does not stop the following ones: errors are listed at the end. Then sign in to a new Windows session so that GestureSign and AltSnap start.
+The bootstrap numbers its steps 1/10 to 10/10: PowerShell 7, Windows updates, then these eight. If winget cannot be installed, the bootstrap stops. Otherwise, a failed step does not stop the following ones: errors are listed at the end. Then sign in to a new Windows session so that GestureSign and AltSnap start.
 
 ### Variants
 
 ```powershell
-# Skip phase 2 (Windows already up to date)
+# Skip the Windows updates (Windows already up to date)
 D:\install.cmd -SkipWindowsUpdate
-& ([scriptblock]::Create((irm https://raw.githubusercontent.com/serard-lab/SErardLab.PoSh/develop/bootstrap.ps1))) -SkipWindowsUpdate
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/serard-lab/SErardLab.PoSh/main/bootstrap.ps1))) -SkipWindowsUpdate
+
+# Test the develop branch: its bootstrap, and its scripts (-Branch)
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/serard-lab/SErardLab.PoSh/develop/bootstrap.ps1))) -Branch develop
 
 # From a local clone: uses the clone's scripts instead of downloading the repository
 .\bootstrap.ps1
@@ -68,9 +88,9 @@ Running the bootstrap again is safe: each step skips what is already done.
 ## Requirements
 
 - Windows 10 or 11, with an administrator account
-- [PowerShell 7](https://learn.microsoft.com/powershell/scripting/install/installing-powershell-on-windows) (`pwsh`), installed by the bootstrap
+- [PowerShell 7](https://learn.microsoft.com/powershell/scripting/install/installing-powershell-on-windows) (`pwsh`): installed by the bootstrap before anything else
 
-Scripts are plain ASCII, so Windows PowerShell 5.1 and PowerShell 7 both read them correctly. The one exception, `Initialize-Git.ps1`, contains an accented name and is saved as UTF-8 with BOM, which both versions also read correctly. Keep it that way when editing: Windows PowerShell 5.1 misreads UTF-8 files without BOM.
+The bootstrap runs every script under PowerShell 7. The scripts still work under Windows PowerShell 5.1 and are plain ASCII, so both versions read them correctly; `bootstrap.ps1` must stay 5.1-compatible, since that is where it starts. The one exception to ASCII, `Initialize-Git.ps1`, contains an accented name and is saved as UTF-8 with BOM, which both versions also read correctly. Keep it that way when editing: Windows PowerShell 5.1 misreads UTF-8 files without BOM.
 
 ## Scripts
 
@@ -84,33 +104,52 @@ Installs Windows updates through the built-in Windows Update API (no module to i
 - The pass count is kept in `HKLM:\SOFTWARE\SErardLab.PoSh` and capped by `-MaxPasses` (10 by default), so that a failing update cannot cause an endless reboot loop.
 
 ```powershell
-# On its own, in a Windows PowerShell console run as administrator
-powershell -ExecutionPolicy Bypass -File .\scripts\Update-Windows.ps1
+# On its own, in a console run as administrator
+pwsh -ExecutionPolicy Bypass -File .\scripts\Update-Windows.ps1
 
 # Including optional updates, with 60 s before each reboot
-powershell -ExecutionPolicy Bypass -File .\scripts\Update-Windows.ps1 -IncludeOptional -RebootDelay 60
+pwsh -ExecutionPolicy Bypass -File .\scripts\Update-Windows.ps1 -IncludeOptional -RebootDelay 60
 ```
 
 Exit codes: `0` Windows is up to date; `1` error or failed updates; `3010` reboot scheduled.
 
-### `scripts/Install-Winget.ps1`
+### Windows settings
+
+Four scripts copied from [Quietly](https://github.com/serard-lab/Quietly), each a thin wrapper around its module in `scripts/lib/`. They need PowerShell 7.7 or later and administrator rights, and accept `-WhatIf`.
+
+| Script | Effect |
+| --- | --- |
+| `Enable-WindowsLongPaths.ps1` | Sets `LongPathsEnabled` to 1 in `HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem`, for applications that support paths over 260 characters. |
+| `Enable-WindowsPerformanceMode.ps1` | Activates the High performance power plan (`powercfg /setactive SCHEME_MIN`). |
+| `Enable-WindowsHibernation.ps1` | Enables hibernation (`powercfg /hibernate on`). |
+| `Fix-WindowsDefender.ps1` | Adds Microsoft Defender exclusions: the folders `C:\code`, `~\source\repos`, `~\.nuget\packages`, npm cache, VS Code Insiders and `Program Files\dotnet` (those that exist), the processes `dotnet`, `MSBuild`, `VBCSCompiler`, `node`, `code`, `git`, `codex`, `claude`, and the `vhdx` extension. |
+
+```powershell
+# Show what would be done, without changing anything
+pwsh -File .\scripts\Fix-WindowsDefender.ps1 -WhatIf
+```
+
+> **Security:** excluded folders and processes are no longer scanned by Defender. That is the point (builds and clones are much faster), but malware dropped in `C:\code` or run as `node.exe` would not be detected either.
+
+### `scripts/Install-WingetApps.ps1`
 
 Installs the machine's software with winget, each at a pinned version. The list was extracted on 2026-12-20 with `winget export --include-versions`.
 
 - A package that is already installed is skipped, even at another version: the script neither upgrades nor downgrades anything. It shows a warning when the installed version differs from the pinned one.
 - When the installed version was no longer available on winget, the closest available version is pinned; a comment in the script says so.
-- Components that ship with Windows (Edge, OneDrive, App Installer) and dependencies that winget installs on its own (VCLibs, UI.Xaml, Windows App Runtime…) are left out, as is PowerShell 7, which the bootstrap installs at its latest version.
+- Firefox (`Mozilla.Firefox.fr`) was added by hand: it was installed outside winget, so the export missed it. Together with Chrome, it gives a browser to Windows editions that ship without one, such as tiny11.
+- Components that ship with Windows (Edge, OneDrive, App Installer) and dependencies that winget installs on its own (VCLibs, UI.Xaml, Windows App Runtime…) are left out, as is PowerShell 7, which the bootstrap installs first, at its latest version, from the official zip.
 - Visual Studio is installed without workloads: add them afterwards with the Visual Studio Installer.
 
 ```powershell
 # Install everything
-powershell -ExecutionPolicy Bypass -File .\scripts\Install-Winget.ps1
+pwsh -ExecutionPolicy Bypass -File .\scripts\Install-WingetApps.ps1
 
 # Show what would be installed, without changing anything
-.\scripts\Install-Winget.ps1 -WhatIf
+.\scripts\Install-WingetApps.ps1 -WhatIf
 
 # Install only part of the list (wildcards allowed)
-.\scripts\Install-Winget.ps1 -Id 'Microsoft.DotNet.*', 'Git.Git'
+.\scripts\Install-WingetApps.ps1 -Id 'Microsoft.DotNet.*', 'Git.Git'
 ```
 
 The script exits with code 1 if at least one installation fails, and lists the failures.
@@ -146,13 +185,82 @@ Running the script again creates no duplicates: it updates the existing tasks.
 Applies the machine's global Git configuration:
 
 - `init.defaultObjectFormat sha256`: new repositories created with `git init` use SHA-256. The remote server must support it.
-- `user.name` and `user.email`: the identity used for commits.
+- `user.name` and `user.email`: the identity used for commits, set by `-UserName` and `-UserEmail`. The email defaults to the GitHub noreply address, so that commits do not expose a real address.
 
 ```powershell
+# Default identity
 .\scripts\Initialize-Git.ps1
+
+# Another identity
+.\scripts\Initialize-Git.ps1 -UserName 'Jane Doe' -UserEmail 'jane@example.com'
+```
+
+### `scripts/Initialize-GitHub.ps1`
+
+Installs and configures [GitHub CLI](https://cli.github.com/) and SSH access to GitHub:
+
+1. installs `gh` with winget if it is missing;
+2. creates an ed25519 SSH key (`~\.ssh\id_ed25519`) if there is none, with the `ssh-keygen` bundled with Git, since tiny11 may lack the Windows OpenSSH client;
+3. adds GitHub's SSH host keys to `known_hosts`, taken from <https://api.github.com/meta> over HTTPS rather than trusted on first connection;
+4. signs in with `gh auth login` using SSH as the Git protocol (interactive: one-time code at <https://github.com/login/device>);
+5. adds the public key to the GitHub account, named after the computer, then checks access with `ssh -T git@github.com`.
+
+Each step is skipped when already done.
+
+> **Security:** the SSH key is created **without a passphrase**, so that the setup can run unattended. Add one afterwards if you want: `ssh-keygen -p -f ~\.ssh\id_ed25519`.
+
+```powershell
+.\scripts\Initialize-GitHub.ps1
+
+# Another key, with another name on GitHub
+.\scripts\Initialize-GitHub.ps1 -KeyPath ~\.ssh\id_work -KeyTitle 'WORK-PC'
+```
+
+### `scripts/Clone-Repositories.ps1`
+
+Clones the repositories into `C:\code` over SSH (`git@github.com:serard-lab/...`): Quietly, PoSh.PoSh, Requirements and SErardLab.PoSh.
+
+- The `develop` branch is checked out. A repository without a `develop` branch is cloned on its default branch, with a warning (currently PoSh.PoSh, on `main`).
+- A repository whose folder already exists is skipped: nothing is overwritten.
+- SSH access must be set up first, with [`Initialize-GitHub.ps1`](#scriptsinitialize-githubps1).
+
+```powershell
+.\scripts\Clone-Repositories.ps1
+
+# Another folder, branch or list
+.\scripts\Clone-Repositories.ps1 -Root D:\src -Branch main -Repositories 'Quietly', 'Requirements'
+```
+
+### `scripts/Copy-InstallerToUsb.ps1`
+
+Prepares the Windows install USB drive:
+
+1. copies [`install.cmd`](install.cmd) to its root, when it differs from the one already there;
+2. copies the official zip of the latest **PowerShell 7** release to `PowerShell\` on the drive (`PowerShell-<version>-win-x64.zip`, about 110 MB), with a `.sha256` file that `install.cmd` checks before extracting it. The download is checked against the release's `hashes.sha256`; the zip is replaced only when a newer release is out, and older ones are removed;
+3. adds a first sign-in command to `autounattend.xml`, at the root of the drive, so that the setup starts on its own at the first sign-in on the new Windows. The command looks for `install.cmd` on every drive and runs it; if the USB drive has been removed meanwhile, it runs the bootstrap straight from GitHub (`irm | iex`) in an administrator console.
+
+Details:
+
+- By default, the drive is detected: a removable drive holding `setup.exe` and `sources\boot.wim`. This avoids relying on a drive letter, which can change from one plug-in to the next, and skips the tiny `UEFI_NTFS` partition that Rufus adds to the drive.
+- `-Drive` forces the target. A drive that does not look like Windows install media is refused, unless `-Force` is given.
+- The first sign-in command is recognized by its description: running the script again updates it, never duplicates it. The rest of `autounattend.xml` (tiny11 settings, for instance) is kept.
+- Before the first change, the original `autounattend.xml` is saved as `autounattend.xml.bak`; an existing backup is never overwritten. If there is no `autounattend.xml`, a minimal one is created, holding only this command.
+- `-SkipAutounattend` leaves `autounattend.xml` alone; `-SkipPowerShell` does not copy PowerShell 7.
+- `-Architecture arm64` (or `x64, arm64`) copies the ARM64 build; `install.cmd` picks the one matching the machine.
+
+> Run the script again after recreating the drive (with Rufus or the tiny11 builder): that resets `autounattend.xml`.
+
+```powershell
+# Detect the drive, copy install.cmd and PowerShell 7, update autounattend.xml
+.\scripts\Copy-InstallerToUsb.ps1
+
+# Force the drive, or show what would be done
+.\scripts\Copy-InstallerToUsb.ps1 -Drive D:
+.\scripts\Copy-InstallerToUsb.ps1 -WhatIf
 ```
 
 ## Repository conventions
 
 - The repository uses SHA-256 as its Git hash algorithm.
+- Branches: work happens on `develop`; `main` receives it through pull requests. The setup (`install.cmd`, the `irm` one-liner, the scripts the bootstrap downloads) always comes from `main`, while [`Clone-Repositories.ps1`](#scriptsclone-repositoriesps1) checks out `develop` to work on.
 - Line endings: LF everywhere, enforced by [`.gitattributes`](.gitattributes), except for `.bat` and `.cmd` files, which are stored as CRLF without conversion (`cmd.exe` misreads LF line endings).

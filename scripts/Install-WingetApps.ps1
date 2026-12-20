@@ -14,15 +14,15 @@
     script does not install another version and downgrades nothing. If the installed
     version differs from the pinned one, a warning is shown.
 
-    Works with Windows PowerShell 5.1, so that it can run on a fresh machine.
+    Run by the bootstrap under PowerShell 7; also works with Windows PowerShell 5.1.
 
 .PARAMETER Id
     Installs only the packages whose identifier matches (wildcards allowed).
 
 .EXAMPLE
-    .\Install-Winget.ps1
-    .\Install-Winget.ps1 -WhatIf
-    .\Install-Winget.ps1 -Id 'Microsoft.DotNet.*'
+    .\Install-WingetApps.ps1
+    .\Install-WingetApps.ps1 -WhatIf
+    .\Install-WingetApps.ps1 -Id 'Microsoft.DotNet.*'
 #>
 [CmdletBinding(SupportsShouldProcess)]
 param(
@@ -41,6 +41,7 @@ $packages = [ordered]@{
 
     # --- Browser, communication, office ----------------------------------------------
     'Google.Chrome.EXE'                      = '159.0.8154.108'
+    'Mozilla.Firefox.fr'                     = '162.0.1'           # not in the export (installed outside winget)
     'OpenWhisperSystems.Signal'              = '8.39.3'
     'Microsoft.Teams'                        = '26304.1207.5384.858'
     'TheDocumentFoundation.LibreOffice'      = '26.8.3.1'
@@ -81,7 +82,6 @@ $packages = [ordered]@{
 
     # --- Visual Studio (without workloads: add them with the VS Installer) -----------
     'Microsoft.VisualStudio.2022.BuildTools' = '17.14.46'
-    'Microsoft.VisualStudio.2022.Community'  = '17.14.46'
     'Microsoft.VisualStudio.Community'       = '18.13.0'
 
     # --- NVIDIA ----------------------------------------------------------------------
@@ -104,7 +104,7 @@ $packages = [ordered]@{
     #   Microsoft.AppInstaller            1.30.320.0      (winget itself)
     #   Microsoft.Edge                    159.0.4402.72
     #   Microsoft.OneDrive                26.218.1108.0006
-    # Installed by bootstrap.ps1 at its latest available version:
+    # Installed first by bootstrap.ps1, at its latest version, from the official zip:
     #   Microsoft.PowerShell              7.7.1.0
     # Dependencies that winget installs automatically with the packages that need them:
     #   Microsoft.UI.Xaml.2.8             8.2511.26001.0
@@ -133,8 +133,12 @@ if (-not (Get-Command winget.exe -ErrorAction SilentlyContinue)) {
 Write-Host 'Looking for installed packages...'
 $exportFile = Join-Path ([IO.Path]::GetTempPath()) "winget-installed-$PID.json"
 try {
+    # Continue: in Windows PowerShell 5.1, Stop would turn any redirected stderr
+    # output of winget into a terminating error
+    $ErrorActionPreference = 'Continue'
     winget export --output $exportFile --include-versions --source winget `
         --accept-source-agreements --disable-interactivity *> $null
+    $ErrorActionPreference = 'Stop'
     $installed = @{}
     if (Test-Path -LiteralPath $exportFile) {
         $export = Get-Content -LiteralPath $exportFile -Raw | ConvertFrom-Json
@@ -149,8 +153,8 @@ finally {
 
 # --- Installation -------------------------------------------------------------------
 $failed = New-Object System.Collections.Generic.List[string]
-$done   = 0
-$skip   = 0
+$done = 0
+$skip = 0
 
 foreach ($packageId in $packages.Keys) {
     if (-not ($Id | Where-Object { $packageId -like $_ })) { continue }
@@ -179,7 +183,8 @@ foreach ($packageId in $packages.Keys) {
     if ($code -eq 0) {
         $done++
     }
-    elseif ($code -eq -1978335135) {   # 0x8A150061: package already installed
+    elseif ($code -eq -1978335135) {
+        # 0x8A150061: package already installed
         Write-Host "[=] $packageId already installed."
         $skip++
     }

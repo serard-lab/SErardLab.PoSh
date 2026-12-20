@@ -18,7 +18,8 @@
       1     Error, or updates failed and a reboot would not help.
       3010  Reboot scheduled; work resumes at the next sign-in.
 
-    Works with Windows PowerShell 5.1, so that it can run on a fresh machine.
+    Run by the bootstrap under PowerShell 7; also works with Windows PowerShell 5.1.
+    The resume task uses the same PowerShell as the one running this script.
 
 .PARAMETER ResumeScript
     Script run at sign-in after each reboot. Defaults to this script itself.
@@ -88,7 +89,8 @@ function Restart-ForUpdates {
         if ($IncludeOptional) { $arguments += ' -IncludeOptional' }
     }
 
-    $action    = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" `
+    # Resume with the PowerShell running this script (pwsh when run by the bootstrap)
+    $action    = New-ScheduledTaskAction -Execute (Get-Process -Id $PID).Path `
         -Argument $arguments `
         -WorkingDirectory (Split-Path -Parent $ResumeScript)
     $trigger   = New-ScheduledTaskTrigger -AtLogOn -User $userId
