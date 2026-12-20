@@ -1,0 +1,78 @@
+name: Tests
+
+on:
+  push:
+    branches: [develop, main]
+  pull_request:
+    branches: [develop, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: Tests (Windows PowerShell 5.1 and PowerShell 7)
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install the latest PowerShell 7
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: ./test/Install-TestPowerShell.ps1
+
+      # Network: real PowerShell 7 downloads. System: real Windows changes, on this
+      # runner only (it is thrown away after the job).
+      - name: Run the tests
+        shell: pwsh
+        run: ./test/Invoke-Tests.ps1 -Include Network, System -CI
+
+      - name: Upload the test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-results
+          path: test/results/
+
+  github:
+    name: GitHub setup (SSH key, clone over SSH)
+    runs-on: windows-2025
+    timeout-minutes: 20
+    # Uses the GH_TOKEN secret, which pull requests from forks do not get
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    # One run at a time: each one adds an SSH key to the account, then deletes it
+    concurrency:
+      group: github-account
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install the latest PowerShell 7
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: ./test/Install-TestPowerShell.ps1
+
+      - name: Run the GitHub tests
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GH_TOKEN }}
+        run: |
+          if (-not $env:GH_TOKEN) {
+              Write-Output '::warning::Secret GH_TOKEN not set: GitHub tests skipped.'
+          }
+          ./test/Invoke-Tests.ps1 -Tag GitHub -CI
+
+      - name: Upload the test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: github-test-results
+          path: test/results/
