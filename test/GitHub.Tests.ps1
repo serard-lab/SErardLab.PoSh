@@ -24,8 +24,13 @@ Describe 'GitHub setup' -Tag 'GitHub' -Skip:(-not $canRun) {
     AfterAll {
         Clear-ReadOnly $TestDrive
         if ($title -and $env:GH_TOKEN) {
-            $ids = gh api user/keys --jq ".[] | select(.title == `"$title`") | .id"
-            foreach ($id in @($ids | Where-Object { $_ })) {
+            # On failure, gh prints the error body: only numeric ids are keys
+            $ids = gh api user/keys --jq ".[] | select(.title == `"$title`") | .id" 2>$null
+            if ($LASTEXITCODE -ne 0) {
+                Write-Warning "Could not list the account's SSH keys: a key titled '$title' may be left behind."
+                $ids = @()
+            }
+            foreach ($id in @($ids | Where-Object { $_ -match '^\d+$' })) {
                 gh api --method DELETE "user/keys/$id" | Out-Null
                 Write-Host "Deleted SSH key $id ($title) from the GitHub account."
             }
