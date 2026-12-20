@@ -139,7 +139,7 @@ Installs the machine's software with winget, each at a pinned version. The list 
 - When the installed version was no longer available on winget, the closest available version is pinned; a comment in the script says so.
 - Firefox (`Mozilla.Firefox.fr`) was added by hand: it was installed outside winget, so the export missed it. Together with Chrome, it gives a browser to Windows editions that ship without one, such as tiny11.
 - Components that ship with Windows (Edge, OneDrive, App Installer) and dependencies that winget installs on its own (VCLibs, UI.Xaml, Windows App Runtime…) are left out, as is PowerShell 7, which the bootstrap installs first, at its latest version, from the official zip.
-- Visual Studio is installed without workloads: add them afterwards with the Visual Studio Installer.
+- Visual Studio Build Tools 2022 and Visual Studio Community 2026 are installed with the workloads and components of their configuration file, in [`data/`](data/) (`visual-studio-build-tools-2022.vsconfig`, `visual-studio-community-2026.vsconfig`), passed to the Visual Studio installer with `winget --custom "--config <file>"`. To change them: Visual Studio Installer, **More > Export configuration**, then replace the file. An edition that is already installed is skipped: its configuration is not applied.
 
 ```powershell
 # Install everything

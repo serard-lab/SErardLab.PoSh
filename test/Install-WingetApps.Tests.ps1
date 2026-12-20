@@ -71,6 +71,26 @@ Describe 'Install-WingetApps.ps1' {
         ($output -join "`n") | Should -Match 'Installed: 1'
     }
 
+    It 'installs <Id> with the components of data\<Config>' -ForEach @(
+        @{ Id = 'Microsoft.VisualStudio.2022.BuildTools'; Config = 'visual-studio-build-tools-2022.vsconfig' }
+        @{ Id = 'Microsoft.VisualStudio.Community'; Config = 'visual-studio-community-2026.vsconfig' }
+    ) {
+        & $script -Id $Id *>&1 | Out-Null
+
+        $config = Join-Path (Get-RepositoryRoot) "data\$Config"
+        $config | Should -Exist
+        $calls = @(Get-InstallCall)
+        $calls.Count | Should -Be 1
+        $calls[0] | Should -BeLike "install --id $Id --version $($pinned[$Id]) *--silent*"
+        $calls[0] | Should -BeLike "* --custom --config $config"
+    }
+
+    It 'passes no --custom argument to other packages' {
+        & $script -Id 'Git.Git' *>&1 | Out-Null
+
+        (Get-InstallCall)[0] | Should -Not -BeLike '*--custom*'
+    }
+
     It 'accepts wildcards in -Id' {
         & $script -Id 'Microsoft.DotNet.SDK.*' *>&1 | Out-Null
 

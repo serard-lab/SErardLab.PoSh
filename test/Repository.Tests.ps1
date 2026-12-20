@@ -54,7 +54,7 @@ Describe 'Line endings' {
     }
 
     It 'text files other than .cmd use LF only' {
-        $withCr = Get-ChildItem -LiteralPath $root -Recurse -File -Include *.ps1, *.psm1, *.md, *.yml, .gitattributes, .gitignore |
+        $withCr = Get-ChildItem -LiteralPath $root -Recurse -File -Include *.ps1, *.psm1, *.md, *.yml, *.vsconfig, .gitattributes, .gitignore |
             Where-Object { $_.FullName -notmatch '\\\.git\\' -and [IO.File]::ReadAllText($_.FullName).Contains("`r") } |
             ForEach-Object { $_.Name }
         $withCr | Should -BeNullOrEmpty
@@ -87,6 +87,15 @@ Describe 'bootstrap.ps1' {
         foreach ($name in $names) {
             Join-Path $root "scripts\$name.ps1" | Should -Exist -Because "bootstrap.ps1 runs $name.ps1"
         }
+    }
+}
+
+Describe 'Visual Studio configurations' {
+    It '<_> is a Visual Studio Installer configuration' -ForEach @('visual-studio-build-tools-2022.vsconfig', 'visual-studio-community-2026.vsconfig') {
+        $config = Get-Content -LiteralPath (Join-Path $root "data\$_") -Raw | ConvertFrom-Json
+        $config.version | Should -Be '1.0'
+        @($config.components).Count | Should -BeGreaterThan 0
+        @($config.components | Where-Object { $_ -like 'Microsoft.VisualStudio.Workload.*' }).Count | Should -BeGreaterThan 0
     }
 }
 

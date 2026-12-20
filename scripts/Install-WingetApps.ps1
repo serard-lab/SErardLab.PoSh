@@ -10,6 +10,9 @@
     Components that ship with Windows and dependencies that winget installs on its
     own are left out (commented out at the bottom of the list).
 
+    Visual Studio Build Tools 2022 and Visual Studio Community 2026 are installed with
+    the components listed in data\visual-studio-*.vsconfig.
+
     A package that is already installed is skipped, whatever its version: the
     script does not install another version and downgrades nothing. If the installed
     version differs from the pinned one, a warning is shown.
@@ -80,7 +83,7 @@ $packages = [ordered]@{
     'Microsoft.WindowsSDK.10.0.28000'        = '10.0.28000.2957'
     'Microsoft.WebDeploy'                    = '10.0.2001'         # installed: 10.0.9419 (not on winget)
 
-    # --- Visual Studio (without workloads: add them with the VS Installer) -----------
+    # --- Visual Studio (with the components of its data\*.vsconfig file) ------------
     'Microsoft.VisualStudio.2022.BuildTools' = '17.14.46'
     'Microsoft.VisualStudio.Community'       = '18.13.0'
 
@@ -116,6 +119,26 @@ $packages = [ordered]@{
     #   Microsoft.DotNet.Native.Runtime   2.2.28604.0
     # Installed with CUDA (version unknown in the export):
     #   Nvidia.Nsight.Compute
+}
+
+# Visual Studio components: installation configurations exported from the Visual Studio
+# Installer (More > Export configuration), in the repository's data folder. winget adds
+# --custom to its own silent installer arguments.
+$dataDir = Join-Path (Split-Path -Parent $PSScriptRoot) 'data'
+$vsConfigs = @{
+    'Microsoft.VisualStudio.2022.BuildTools' = 'visual-studio-build-tools-2022.vsconfig'
+    'Microsoft.VisualStudio.Community'       = 'visual-studio-community-2026.vsconfig'
+}
+
+# Installer arguments added by winget --custom, if any
+function Get-CustomArgument([string]$PackageId) {
+    if (-not $vsConfigs.ContainsKey($PackageId)) { return $null }
+    $config = Join-Path $dataDir $vsConfigs[$PackageId]
+    if (-not (Test-Path -LiteralPath $config)) { throw "Visual Studio configuration not found: $config" }
+    # Quoted only when needed: Windows PowerShell 5.1 does not escape inner quotes
+    # when it passes an argument to a native program
+    if ($config -match '\s') { return "--config `"$config`"" }
+    return "--config $config"
 }
 
 # Version comparison that ignores trailing ".0" segments (8.1 = 8.1.0.0)
@@ -173,11 +196,19 @@ foreach ($packageId in $packages.Keys) {
         continue
     }
 
-    if (-not $PSCmdlet.ShouldProcess("$packageId $version", 'winget install')) { continue }
+    $arguments = @('install', '--id', $packageId, '--version', $version, '--exact', '--source', 'winget',
+        '--silent', '--accept-package-agreements', '--accept-source-agreements', '--disable-interactivity')
+    $custom = Get-CustomArgument $packageId
+    $action = 'winget install'
+    if ($custom) {
+        $arguments += @('--custom', $custom)
+        $action += " --custom '$custom'"
+    }
+
+    if (-not $PSCmdlet.ShouldProcess("$packageId $version", $action)) { continue }
 
     Write-Host "[+] Installing $packageId $version..."
-    winget install --id $packageId --version $version --exact --source winget `
-        --silent --accept-package-agreements --accept-source-agreements --disable-interactivity
+    winget @arguments
     $code = $LASTEXITCODE
 
     if ($code -eq 0) {
