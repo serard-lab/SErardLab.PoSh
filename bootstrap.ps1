@@ -1,32 +1,49 @@
-# Bootstraps a Windows machine: updates Windows (with reboots), installs winget and
-# the latest PowerShell 7, then the software (winget), registers the startup
-# applications and configures Git.
+# Bootstraps a Windows machine. PowerShell 7 comes first: as soon as it is installed,
+# the bootstrap restarts itself under pwsh, and every following step runs under
+# PowerShell 7. Windows PowerShell 5.1 is only used to get that far.
 #
-# Meant for Windows PowerShell 5.1, in a console run as administrator:
-#   irm https://raw.githubusercontent.com/serard-lab/SErardLab.PoSh/develop/bootstrap.ps1 | iex
+#   1. PowerShell 7 (latest official zip, in C:\Program Files\PowerShell\7)
+#   2. Windows updates, with reboots
+#   3. Windows settings: long paths, High performance power plan, hibernation
+#   4. winget
+#   5. software (winget)
+#   6. startup applications
+#   7. Git configuration
+#   8. GitHub CLI and SSH access
+#   9. repositories cloned into C:\code
+#  10. Microsoft Defender exclusions for development
+#
+# Run it from a console opened as administrator (install.cmd does that for you):
+#   irm https://raw.githubusercontent.com/serard-lab/SErardLab.PoSh/main/bootstrap.ps1 | iex
 #
 # If the repository is ever private again: set $env:GITHUB_TOKEN first.
 #
 # The repository is copied to %ProgramData%\SErardLab.PoSh: after each reboot
-# caused by updates, a scheduled task runs this copy again at sign-in, until Windows
-# is up to date; the setup then carries on.
+# caused by updates, a scheduled task runs this copy again under pwsh at sign-in,
+# until Windows is up to date; the setup then carries on.
+#
+# This file must stay compatible with Windows PowerShell 5.1 (it starts there on a
+# fresh machine) and plain ASCII.
 
 [CmdletBinding()]
 param(
-    [string]$Branch = 'develop',
+    [string]$Branch = 'main',
     [switch]$SkipWindowsUpdate
 )
 
 $ErrorActionPreference = 'Stop'
+$ProgressPreference    = 'SilentlyContinue'   # makes downloads much faster in 5.1
 $repo       = 'serard-lab/SErardLab.PoSh'
 $installDir = Join-Path $env:ProgramData 'SErardLab.PoSh'
+$pwshDir    = Join-Path $env:ProgramFiles 'PowerShell\7'
+$isCore     = $PSVersionTable.PSEdition -eq 'Core'
 
 function Write-Step([string]$Message) {
     Write-Host ''
     Write-Host "=== $Message ===" -ForegroundColor Cyan
 }
 
-# Reloads the machine + user PATH, to find programs that winget just installed
+# Reloads the machine + user PATH, to find programs that were just installed
 function Update-SessionPath {
     $machine = [Environment]::GetEnvironmentVariable('Path', 'Machine')
     $user    = [Environment]::GetEnvironmentVariable('Path', 'User')
@@ -35,36 +52,124 @@ function Update-SessionPath {
     $env:Path = (@($machine, $user, $apps) | Where-Object { $_ }) -join ';'
 }
 
+function Get-PwshVersion([string]$Path) {
+    if (-not $Path -or -not (Test-Path -LiteralPath $Path)) { return $null }
+    $text = & $Path -NoProfile -Command '$PSVersionTable.PSVersion.ToString()'
+    return [version](($text -split '-')[0])
+}
+
+# Adds a folder to the machine PATH, keeping the other entries unexpanded (%SystemRoot%...)
+function Add-MachinePath([string]$Folder) {
+    $key = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SYSTEM\CurrentControlSet\Control\Session Manager\Environment', $true)
+    try {
+        $raw = [string]$key.GetValue('Path', '', 'DoNotExpandEnvironmentNames')
+        if (($raw -split ';') -notcontains $Folder) {
+            $key.SetValue('Path', ($raw.TrimEnd(';') + ';' + $Folder), 'ExpandString')
+            Write-Host "Added to the machine PATH: $Folder"
+        }
+    }
+    finally { $key.Close() }
+}
+
+# Start menu shortcut for all users (the zip does not create one)
+function New-PwshShortcut([string]$Exe) {
+    $shortcut = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\PowerShell 7.lnk'
+    $link = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)
+    $link.TargetPath = $Exe
+    $link.WorkingDirectory = '%USERPROFILE%'
+    $link.Save()
+}
+
+# Installs or upgrades PowerShell 7 from the official zip of the latest GitHub release.
+# The zip is used rather than the MSIX package: MSIX is per user and runs in a sandbox
+# that virtualizes some HKLM and file writes, which the setup scripts need for real.
+function Install-LatestPwsh {
+    $headers = @{ 'User-Agent' = 'bootstrap.ps1' }
+    $release = Invoke-RestMethod -Uri 'https://api.github.com/repos/PowerShell/PowerShell/releases/latest' `
+        -Headers $headers -UseBasicParsing
+    $tag     = $release.tag_name.TrimStart('v')
+    $latest  = [version]$tag
+    $exe     = Join-Path $pwshDir 'pwsh.exe'
+    $current = Get-PwshVersion $exe
+    if ($current -and $current -ge $latest) {
+        Write-Host "PowerShell $current already installed in $pwshDir (latest: $latest)."
+        return
+    }
+
+    $arch  = 'x64'
+    if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { $arch = 'arm64' }
+    $name  = "PowerShell-$tag-win-$arch.zip"
+    $asset = $release.assets | Where-Object { $_.name -eq $name } | Select-Object -First 1
+    $sums  = $release.assets | Where-Object { $_.name -eq 'hashes.sha256' } | Select-Object -First 1
+    if (-not $asset -or -not $sums) { throw "$name or hashes.sha256 not found in PowerShell release v$tag." }
+
+    if ($current) { Write-Host "Upgrading PowerShell $current to $latest..." }
+    else { Write-Host "Installing PowerShell $latest..." }
+
+    $temp    = Join-Path ([IO.Path]::GetTempPath()) ("pwsh-" + [Guid]::NewGuid().ToString('N'))
+    $zip     = Join-Path $temp $name
+    $sumFile = Join-Path $temp 'hashes.sha256'
+    $staging = "$pwshDir.new"
+    $old     = "$pwshDir.old"
+    New-Item -ItemType Directory -Path $temp | Out-Null
+    try {
+        Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $zip -UseBasicParsing
+        Invoke-WebRequest -Uri $sums.browser_download_url -OutFile $sumFile -UseBasicParsing
+
+        # Integrity: "<sha256> *<file name>" lines
+        $line = Get-Content -LiteralPath $sumFile | Where-Object { $_ -match "^\s*([0-9a-fA-F]{64})\s+\*?$([regex]::Escape($name))\s*$" } | Select-Object -First 1
+        if (-not $line) { throw "No checksum for $name in hashes.sha256." }
+        $expected = ($line.Trim() -split '\s+')[0]
+        $actual   = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
+        if ($actual -ne $expected) { throw "Checksum mismatch for $name." }
+
+        # Extract next to the target, then swap folders: a failed upgrade leaves the
+        # current installation untouched
+        if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging -Recurse -Force }
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        [IO.Compression.ZipFile]::ExtractToDirectory($zip, $staging)
+
+        if (Test-Path -LiteralPath $pwshDir) {
+            if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Recurse -Force }
+            try { Rename-Item -LiteralPath $pwshDir -NewName (Split-Path -Leaf $old) }
+            catch {
+                Remove-Item -LiteralPath $staging -Recurse -Force
+                Write-Warning "PowerShell $current is in use (close every pwsh window to upgrade it). Keeping it."
+                return
+            }
+        }
+        Rename-Item -LiteralPath $staging -NewName (Split-Path -Leaf $pwshDir)
+        if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    finally {
+        Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue
+    }
+
+    Add-MachinePath $pwshDir
+    New-PwshShortcut $exe
+
+    Write-Host "PowerShell $(Get-PwshVersion $exe) installed in $pwshDir." -ForegroundColor Green
+}
+
 function Test-WinGet {
     return [bool](Get-Command winget.exe -ErrorAction SilentlyContinue)
 }
 
 # Installs winget if missing (fresh machine, tiny11, Windows LTSC/Server, Sandbox...)
+# with the method documented by Microsoft: the Microsoft.WinGet.Client module installs
+# or repairs winget and its dependencies (VCLibs, UI.Xaml, Windows App Runtime).
 function Install-WinGet {
     if (Test-WinGet) {
         Write-Host "winget already present ($(winget --version))."
         return
     }
-
-    # On a fresh machine, App Installer is often present but not registered yet
-    Write-Host 'Registering App Installer...'
-    try {
-        Add-AppxPackage -RegisterByFamilyName -MainPackage 'Microsoft.DesktopAppInstaller_8wekyb3d8bbwe' -ErrorAction Stop
-    }
-    catch {
-        Write-Host "  Failed: $($_.Exception.Message)"
-    }
-    Update-SessionPath
-    if (Test-WinGet) {
-        Write-Host "winget installed ($(winget --version))."
-        return
-    }
-
-    # Method documented by Microsoft: the Microsoft.WinGet.Client module installs
-    # winget and its dependencies (VCLibs, UI.Xaml, Windows App Runtime)
     Write-Host 'Installing winget through the Microsoft.WinGet.Client module...'
-    Install-PackageProvider -Name NuGet -MinimumVersion 2.8.5.201 -Force | Out-Null
-    Install-Module -Name Microsoft.WinGet.Client -Repository PSGallery -Force -AllowClobber
+    if (Get-Command Install-PSResource -ErrorAction SilentlyContinue) {
+        Install-PSResource -Name Microsoft.WinGet.Client -Repository PSGallery -TrustRepository -Scope AllUsers
+    }
+    else {
+        Install-Module -Name Microsoft.WinGet.Client -Repository PSGallery -Force -AllowClobber -Scope AllUsers
+    }
     Import-Module Microsoft.WinGet.Client
     Repair-WinGetPackageManager -AllUsers -Latest -Force
 
@@ -75,29 +180,19 @@ function Install-WinGet {
     Write-Host "winget installed ($(winget --version))."
 }
 
-function Find-Pwsh {
-    # Prefer the machine-wide installation made by winget
-    $default = Join-Path $env:ProgramFiles 'PowerShell\7\pwsh.exe'
-    if (Test-Path -LiteralPath $default) { return $default }
-    $cmd = Get-Command pwsh.exe -ErrorAction SilentlyContinue
-    if ($cmd) { return $cmd.Source }
-    return $null
-}
-
 # --- Prerequisites ------------------------------------------------------------------
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).
     IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $isAdmin) {
-    throw 'Run this script from a Windows PowerShell console opened as administrator.'
+    throw 'Run this script from a console opened as administrator.'
 }
 
 # Windows PowerShell 5.1 does not always enable TLS 1.2, which GitHub requires
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
 # --- Getting the scripts ------------------------------------------------------------
-# Run from a file (local clone, or the %ProgramData% copy run again by the scheduled
-# task after a reboot): use its scripts. Otherwise (irm | iex): download the
-# repository to %ProgramData%\SErardLab.PoSh.
+# Run from a file (local clone, or the %ProgramData% copy run again under pwsh): use
+# its scripts. Otherwise (irm | iex): download the repository to %ProgramData%.
 if ($PSScriptRoot -and (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'scripts'))) {
     $root = $PSScriptRoot
     Write-Step "Local scripts: $root"
@@ -111,7 +206,6 @@ else {
     $zip  = "$work.zip"
     New-Item -ItemType Directory -Path $work | Out-Null
 
-    $ProgressPreference = 'SilentlyContinue'   # makes Invoke-WebRequest much faster in 5.1
     Invoke-WebRequest -Uri "https://api.github.com/repos/$repo/zipball/$Branch" `
         -Headers $headers -OutFile $zip -UseBasicParsing
     Expand-Archive -LiteralPath $zip -DestinationPath $work
@@ -135,71 +229,138 @@ else {
 }
 
 $scripts = Join-Path $root 'scripts'
-$errors  = New-Object System.Collections.Generic.List[string]
 
-# --- 1. Windows updates -------------------------------------------------------------
+# --- 1. PowerShell 7, then restart under pwsh ---------------------------------------
+if (-not $isCore) {
+    Write-Step '1/10 PowerShell 7'
+    try {
+        Install-LatestPwsh
+    }
+    catch {
+        # GitHub unreachable or rate-limited: fall back on winget, if present
+        if (-not (Test-WinGet)) { throw }
+        Write-Warning "Official zip not available ($($_.Exception.Message)): installing PowerShell with winget."
+        winget install --id Microsoft.PowerShell --exact --source winget `
+            --silent --accept-package-agreements --accept-source-agreements --disable-interactivity
+        Update-SessionPath
+    }
+
+    $pwsh = Join-Path $pwshDir 'pwsh.exe'
+    if (-not (Test-Path -LiteralPath $pwsh)) {
+        $cmd = Get-Command pwsh.exe -ErrorAction SilentlyContinue
+        if (-not $cmd) { throw 'PowerShell 7 (pwsh) not found after installation.' }
+        $pwsh = $cmd.Source
+    }
+
+    Write-Host ''
+    Write-Host "Restarting the bootstrap under PowerShell 7: $pwsh" -ForegroundColor Cyan
+    $arguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $root 'bootstrap.ps1'), '-Branch', $Branch)
+    if ($SkipWindowsUpdate) { $arguments += '-SkipWindowsUpdate' }
+    & $pwsh @arguments
+    return
+}
+
+# From here on: PowerShell 7
+$hostExe = (Get-Process -Id $PID).Path
+$errors  = New-Object System.Collections.Generic.List[string]
+Write-Step "1/10 PowerShell 7: running PowerShell $($PSVersionTable.PSVersion) ($hostExe)"
+# install.cmd may have extracted pwsh from the USB drive, which registers nothing
+if ($hostExe -like "$pwshDir\*") {
+    Add-MachinePath $pwshDir
+    New-PwshShortcut $hostExe
+}
+
+# Each script runs in its own pwsh process, called directly (not captured): its output
+# goes straight to the console, which interactive steps such as gh auth login need
+$run = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File')
+
+# --- 2. Windows updates -------------------------------------------------------------
 # Update-Windows.ps1 reboots the machine as many times as needed. Before each reboot,
-# it creates a scheduled task that runs this bootstrap again at sign-in; it deletes
-# the task once Windows is up to date, and the bootstrap carries on.
+# it creates a scheduled task that runs this bootstrap again under pwsh at sign-in; it
+# deletes the task once Windows is up to date, and the bootstrap carries on.
 if ($SkipWindowsUpdate) {
-    Write-Step '1/6 Windows updates: skipped (-SkipWindowsUpdate)'
+    Write-Step '2/10 Windows updates: skipped (-SkipWindowsUpdate)'
 }
 else {
-    Write-Step '1/6 Windows updates'
-    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $scripts 'Update-Windows.ps1') `
-        -ResumeScript (Join-Path $root 'bootstrap.ps1')
-    switch ($LASTEXITCODE) {
+    Write-Step '2/10 Windows updates'
+    & $hostExe @run (Join-Path $scripts 'Update-Windows.ps1') -ResumeScript (Join-Path $root 'bootstrap.ps1')
+    $code = $LASTEXITCODE
+    switch ($code) {
         0       { }
         3010    { Write-Host 'Rebooting: the bootstrap will resume at the next sign-in.'; return }
-        default { $errors.Add("Update-Windows.ps1 (code $LASTEXITCODE)") }
+        default { $errors.Add("Update-Windows.ps1 (code $code)") }
     }
 }
 
-# --- 2. winget ----------------------------------------------------------------------
+# --- 3. Windows settings ------------------------------------------------------------
+# Long paths come before anything is cloned or installed. A failed setting does not
+# stop the others.
+Write-Step '3/10 Windows settings (long paths, High performance, hibernation)'
+foreach ($name in 'Enable-WindowsLongPaths', 'Enable-WindowsPerformanceMode', 'Enable-WindowsHibernation') {
+    & $hostExe @run (Join-Path $scripts "$name.ps1")
+    $code = $LASTEXITCODE
+    if ($code -ne 0) { $errors.Add("$name.ps1 (code $code)") }
+}
+
+# --- 4. winget ----------------------------------------------------------------------
 # Without winget nothing else can be installed: an error here stops the bootstrap
-Write-Step '2/6 winget'
+Write-Step '4/10 winget'
 Install-WinGet
 
-# --- 3. PowerShell 7 (latest available version) -------------------------------------
-# `winget install` upgrades the package if an older version is already installed
-Write-Step '3/6 PowerShell 7 (latest version)'
-winget install --id Microsoft.PowerShell --exact --source winget --scope machine `
-    --silent --accept-package-agreements --accept-source-agreements --disable-interactivity
+# --- 5. Software (winget) -----------------------------------------------------------
+Write-Step '5/10 Installing software (winget)'
+& $hostExe @run (Join-Path $scripts 'Install-WingetApps.ps1')
 $code = $LASTEXITCODE
-# 0x8A150061: already installed; 0x8A15002B: no applicable upgrade
-if ($code -ne 0 -and $code -ne -1978335135 -and $code -ne -1978335189) {
-    $errors.Add("PowerShell 7: winget install failed (code 0x{0:X8})" -f $code)
-}
-
-# --- 4. Software (winget) -----------------------------------------------------------
-Write-Step '4/6 Installing software (winget)'
-& powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $scripts 'Install-Winget.ps1')
-if ($LASTEXITCODE -ne 0) { $errors.Add("Install-Winget.ps1 (code $LASTEXITCODE)") }
-
+if ($code -ne 0) { $errors.Add("Install-WingetApps.ps1 (code $code)") }
 Update-SessionPath
-$pwsh = Find-Pwsh
 
-# The next two scripts run under PowerShell 7
-if (-not $pwsh) {
-    $errors.Add('PowerShell 7 (pwsh) not found: Register-StartupApps.ps1 and Initialize-Git.ps1 not run')
+# --- 6. Startup applications --------------------------------------------------------
+Write-Step '6/10 Startup applications (GestureSign, AltSnap)'
+& $hostExe @run (Join-Path $scripts 'Register-StartupApps.ps1')
+$code = $LASTEXITCODE
+if ($code -ne 0) { $errors.Add("Register-StartupApps.ps1 (code $code)") }
+
+# --- 7. Git -------------------------------------------------------------------------
+Write-Step '7/10 Git configuration'
+if (-not (Get-Command git.exe -ErrorAction SilentlyContinue)) {
+    $errors.Add('git not found: Initialize-Git.ps1 not run')
 }
 else {
-    Write-Host "pwsh: $pwsh ($(& $pwsh -NoProfile -Command '$PSVersionTable.PSVersion.ToString()'))"
+    & $hostExe @run (Join-Path $scripts 'Initialize-Git.ps1')
+    $code = $LASTEXITCODE
+    if ($code -ne 0) { $errors.Add("Initialize-Git.ps1 (code $code)") }
+}
 
-    # --- 5. Startup applications ----------------------------------------------------
-    Write-Step '5/6 Startup applications (GestureSign, AltSnap)'
-    & $pwsh -NoProfile -ExecutionPolicy Bypass -File (Join-Path $scripts 'Register-StartupApps.ps1')
-    if ($LASTEXITCODE -ne 0) { $errors.Add("Register-StartupApps.ps1 (code $LASTEXITCODE)") }
+# --- 8. GitHub: gh CLI and SSH access -----------------------------------------------
+# Interactive: gh asks to enter a one-time code at https://github.com/login/device
+Write-Step '8/10 GitHub CLI and SSH access (sign-in required)'
+& $hostExe @run (Join-Path $scripts 'Initialize-GitHub.ps1')
+$code = $LASTEXITCODE
+$githubOk = ($code -eq 0)
+if (-not $githubOk) { $errors.Add("Initialize-GitHub.ps1 (code $code)") }
 
-    # --- 6. Git ---------------------------------------------------------------------
-    Write-Step '6/6 Git configuration'
-    if (-not (Get-Command git.exe -ErrorAction SilentlyContinue)) {
-        $errors.Add('git not found: Initialize-Git.ps1 not run')
-    }
-    else {
-        & $pwsh -NoProfile -ExecutionPolicy Bypass -File (Join-Path $scripts 'Initialize-Git.ps1')
-        if ($LASTEXITCODE -ne 0) { $errors.Add("Initialize-Git.ps1 (code $LASTEXITCODE)") }
-    }
+# --- 9. Repositories ----------------------------------------------------------------
+Write-Step '9/10 Cloning repositories into C:\code'
+if (-not $githubOk) {
+    $errors.Add('Clone-Repositories.ps1 not run: SSH access to GitHub is not set up')
+}
+else {
+    & $hostExe @run (Join-Path $scripts 'Clone-Repositories.ps1')
+    $code = $LASTEXITCODE
+    if ($code -ne 0) { $errors.Add("Clone-Repositories.ps1 (code $code)") }
+}
+
+# --- 10. Microsoft Defender exclusions ----------------------------------------------
+# Last: only folders that exist are excluded (C:\code, Program Files\dotnet, VS Code
+# Insiders...), so they must be cloned and installed first
+Write-Step '10/10 Microsoft Defender exclusions for development'
+if (-not (Get-Command Add-MpPreference -ErrorAction SilentlyContinue)) {
+    Write-Host 'Microsoft Defender is not available on this machine: skipped.'
+}
+else {
+    & $hostExe @run (Join-Path $scripts 'Fix-WindowsDefender.ps1')
+    $code = $LASTEXITCODE
+    if ($code -ne 0) { $errors.Add("Fix-WindowsDefender.ps1 (code $code)") }
 }
 
 # --- Summary ------------------------------------------------------------------------
