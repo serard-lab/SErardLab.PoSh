@@ -61,13 +61,16 @@ In the same console, still under PowerShell 7, the bootstrap goes on with:
 1. [Windows settings](#windows-settings): long paths, High performance power plan, hibernation;
 2. **winget**, if missing: installed through the [`Microsoft.WinGet.Client`](https://www.powershellgallery.com/packages/Microsoft.WinGet.Client) module (`Repair-WinGetPackageManager -Latest`);
 3. [`Install-WingetApps.ps1`](#scriptsinstall-wingetappsps1): installs the software at pinned versions, including Git and the Chrome and Firefox browsers;
-4. [`Register-StartupApps.ps1`](#scriptsregister-startupappsps1): GestureSign and AltSnap at startup;
-5. [`Initialize-Git.ps1`](#scriptsinitialize-gitps1): global Git configuration;
-6. [`Initialize-GitHub.ps1`](#scriptsinitialize-githubps1): GitHub CLI and SSH access. **This step needs you**: gh shows a one-time code to enter at <https://github.com/login/device>, from the machine or from your phone;
-7. [`Clone-Repositories.ps1`](#scriptsclone-repositoriesps1): clones the repositories into `C:\code` over SSH (skipped if step 6 failed);
-8. [`Fix-WindowsDefender.ps1`](#windows-settings): Microsoft Defender exclusions for development (skipped when Defender is absent). It comes last because it only excludes folders that exist.
+4. [`Install-VSCodeExtensions.ps1`](#scriptsinstall-vscodeextensionsps1): VS Code and VS Code Insiders extensions;
+5. [`Set-StartPins.ps1`](#scriptsset-startpinsps1): Start menu pins;
+6. [`Set-TaskbarLinks.ps1`](#scriptsset-taskbarlinksps1): web links pinned to the taskbar, opening in Firefox;
+7. [`Register-StartupApps.ps1`](#scriptsregister-startupappsps1): GestureSign and AltSnap at startup;
+8. [`Initialize-Git.ps1`](#scriptsinitialize-gitps1): global Git configuration;
+9. [`Initialize-GitHub.ps1`](#scriptsinitialize-githubps1): GitHub CLI and SSH access. **This step needs you**: gh shows a one-time code to enter at <https://github.com/login/device>, from the machine or from your phone;
+10. [`Clone-Repositories.ps1`](#scriptsclone-repositoriesps1): clones the repositories into `C:\code` over SSH (skipped if step 9 failed);
+11. [`Fix-WindowsDefender.ps1`](#windows-settings): Microsoft Defender exclusions for development (skipped when Defender is absent). It comes last because it only excludes folders that exist.
 
-The bootstrap numbers its steps 1/10 to 10/10: PowerShell 7, Windows updates, then these eight. If winget cannot be installed, the bootstrap stops. Otherwise, a failed step does not stop the following ones: errors are listed at the end. Then sign in to a new Windows session so that GestureSign and AltSnap start.
+The bootstrap numbers its steps 1/13 to 13/13: PowerShell 7, Windows updates, then these eleven. If winget cannot be installed, the bootstrap stops. Otherwise, a failed step does not stop the following ones: errors are listed at the end. Then sign in to a new Windows session so that GestureSign and AltSnap start.
 
 ### Variants
 
@@ -139,7 +142,7 @@ Installs the machine's software with winget, each at a pinned version. The list 
 - When the installed version was no longer available on winget, the closest available version is pinned; a comment in the script says so.
 - Firefox (`Mozilla.Firefox.fr`) was added by hand: it was installed outside winget, so the export missed it. Together with Chrome, it gives a browser to Windows editions that ship without one, such as tiny11.
 - Components that ship with Windows (Edge, OneDrive, App Installer) and dependencies that winget installs on its own (VCLibs, UI.Xaml, Windows App Runtime…) are left out, as is PowerShell 7, which the bootstrap installs first, at its latest version, from the official zip.
-- Visual Studio is installed without workloads: add them afterwards with the Visual Studio Installer.
+- Visual Studio Build Tools 2022 and Visual Studio Community 2026 are installed with the workloads and components of their configuration file, in [`data/`](data/) (`visual-studio-build-tools-2022.vsconfig`, `visual-studio-community-2026.vsconfig`), passed to the Visual Studio installer with `winget --custom "--config <file>"`. To change them: Visual Studio Installer, **More > Export configuration**, then replace the file. An edition that is already installed is skipped: its configuration is not applied.
 
 ```powershell
 # Install everything
@@ -153,6 +156,71 @@ pwsh -ExecutionPolicy Bypass -File .\scripts\Install-WingetApps.ps1
 ```
 
 The script exits with code 1 if at least one installation fails, and lists the failures.
+
+### `scripts/Install-VSCodeExtensions.ps1`
+
+Installs the extensions of VS Code and VS Code Insiders, from one list per edition in [`data/`](data/): [`vscode-extensions.txt`](data/vscode-extensions.txt) (used with `code`) and [`vscode-insiders-extensions.txt`](data/vscode-insiders-extensions.txt) (used with `code-insiders`), extracted on 2026-12-20.
+
+- An edition that is not installed is skipped, with a warning; an extension that is already installed is skipped, whatever its version.
+- The lists record each extension's version, but the latest one is installed by default: VS Code stops updating an extension installed at an explicit version. `-ExactVersion` installs the recorded versions.
+- To refresh a list: `code --list-extensions --show-versions` (or `code-insiders ...`), keeping the comment lines at the top.
+
+```powershell
+# Both editions
+.\scripts\Install-VSCodeExtensions.ps1
+
+# Show what would be installed, without changing anything
+.\scripts\Install-VSCodeExtensions.ps1 -WhatIf
+
+# One edition, part of the list, at the recorded versions
+.\scripts\Install-VSCodeExtensions.ps1 -Edition Insiders -Id 'ms-python.*' -ExactVersion
+```
+
+The script exits with code 1 if at least one installation fails, and lists the failures.
+
+### `scripts/Set-StartPins.ps1`
+
+Pins to the Start menu the applications pinned on the reference machine (12 of them: Firefox, VS Code and VS Code Insiders, Windows Terminal, Visual Studio, GestureSign, AltSnap…).
+
+Windows 11 keeps each user's Start menu pins in a file, `start2.bin`, in the Start menu's package folder. Apart from an MDM policy, which locks the layout, there is no supported way to pin an application from a script: the script restores that file, saved in [`data/start2.bin`](data/start2.bin), then restarts the Start menu. [`data/start-pins.json`](data/start-pins.json) lists the same pins in readable form (`Export-StartLayout`); the script uses it to report the pinned applications that are not installed, which the Start menu does not show.
+
+- The pins **replace** the current ones. The current file is saved as `start2.bin.bak` the first time.
+- The Firefox pin is the Microsoft Store version of Firefox (`Mozilla.Firefox_n80bbvh6b1yt2!App`), not the one `Install-WingetApps.ps1` installs: it is reported as missing until the Store version is installed.
+- `-Export` saves the current machine's pins to `data/`, to update them in the repository (preferably under PowerShell 7, which writes a tidier JSON).
+
+```powershell
+# Restore the saved pins
+.\scripts\Set-StartPins.ps1
+
+# Check which pinned applications are missing, without changing anything
+.\scripts\Set-StartPins.ps1 -WhatIf
+
+# Save this machine's pins to data/
+.\scripts\Set-StartPins.ps1 -Export
+```
+
+### `scripts/Set-TaskbarLinks.ps1`
+
+Pins web links to the taskbar, each opening in a new Firefox window. The links are listed in [`data/taskbar-links.json`](data/taskbar-links.json) (`{ "links": [ { "name": "...", "url": "https://..." } ] }`).
+
+1. For each link, creates a shortcut in the Start menu, under `Web links`, that runs `firefox.exe -new-window <url>`, with the site's icon (its `favicon.ico`, or Firefox's) and an AppUserModelID of its own (`SErardLab.PoSh.WebLink.<name>`): without it, Windows would take every shortcut to `firefox.exe` for Firefox itself and pin only one.
+2. Pins the shortcuts through a Windows 11 taskbar layout file (`%LOCALAPPDATA%\SErardLab.PoSh\TaskbarLayout.xml`), set by the user's "Start Layout" policy (`HKCU\Software\Policies\Microsoft\Windows\Explorer`: `StartLayoutFile`, `LockedStartLayout`). The links are added after the current pins.
+3. Restarts the taskbar (`explorer.exe`).
+
+- Firefox's own "Taskbar Tabs" cannot be created from a script: these links open an ordinary Firefox window.
+- Firefox is looked for in Program Files, then as the Microsoft Store version; without it, nothing is pinned (warning). `-BrowserPath` names another `firefox.exe`.
+- `-NoPin` only creates the shortcuts; `-Remove` deletes the shortcuts, the layout file and the policy values (the pins stay until unpinned by hand).
+
+```powershell
+# Create and pin the links
+.\scripts\Set-TaskbarLinks.ps1
+
+# Show what would be done, without changing anything
+.\scripts\Set-TaskbarLinks.ps1 -WhatIf
+
+# Remove the shortcuts and the policy
+.\scripts\Set-TaskbarLinks.ps1 -Remove
+```
 
 ### `scripts/Register-StartupApps.ps1`
 
@@ -259,6 +327,30 @@ Details:
 .\scripts\Copy-InstallerToUsb.ps1 -WhatIf
 ```
 
+## Tests
+
+Pester 6.3.0 tests, in [`test/`](test/). Run them under PowerShell 7.7 or later (Pester 6.3.0 is installed for the current user if missing):
+
+```powershell
+# Default: changes nothing on the machine, no download
+.\test\Invoke-Tests.ps1
+
+# Also download PowerShell 7 for real (about 110 MB, twice)
+.\test\Invoke-Tests.ps1 -Include Network
+
+# One file
+.\test\Invoke-Tests.ps1 -Path .\test\bootstrap.Tests.ps1
+```
+
+The scripts are run in a new process under both Windows PowerShell 5.1 and PowerShell 7 wherever they claim to work with both. What would change the machine is replaced: `winget`, Defender and `powercfg` are mocked, Git remotes are local repositories in a test folder (`url.<base>.insteadOf`), the Git configuration goes to a test file (`GIT_CONFIG_GLOBAL`), and the USB drive is a test folder mounted with `subst`. `install.cmd` is not run as a whole: its PowerShell 7 extraction routine is run on its own.
+
+Tagged tests run on GitHub Actions only (`.github/workflows/tests.yml`, on pull requests to `develop` and `main`, or run by hand), since the runner is thrown away after the job:
+
+| Tag | What it does |
+| --- | --- |
+| `Network` | Downloads and installs PowerShell 7 for real, into a test folder. |
+| `System` | Applies the Windows settings for real (long paths, power plan, Defender exclusions, startup tasks, machine `PATH`). |
+| `GitHub` | Runs `Initialize-GitHub.ps1` against the GitHub account: creates an SSH key, adds it to the account, checks SSH access, clones over SSH, then deletes the key from the account. Needs the `GH_TOKEN` repository secret: a classic token with the `admin:public_key` scope, or a fine-grained token with the "Git SSH keys" account permission (read and write). Without the secret, these tests are skipped. |
 ## Repository conventions
 
 - The repository uses SHA-256 as its Git hash algorithm.

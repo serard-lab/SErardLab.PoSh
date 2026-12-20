@@ -6,3 +6,5 @@
 # download from GitHub is CRLF too.
 *.bat -text
 *.cmd -text
+# Binary data (Start menu pins)
+*.bin binary

@@ -7,11 +7,14 @@
 #   3. Windows settings: long paths, High performance power plan, hibernation
 #   4. winget
 #   5. software (winget)
-#   6. startup applications
-#   7. Git configuration
-#   8. GitHub CLI and SSH access
-#   9. repositories cloned into C:\code
-#  10. Microsoft Defender exclusions for development
+#   6. VS Code and VS Code Insiders extensions
+#   7. Start menu pins
+#   8. taskbar web links (Firefox)
+#   9. startup applications
+#  10. Git configuration
+#  11. GitHub CLI and SSH access
+#  12. repositories cloned into C:\code
+#  13. Microsoft Defender exclusions for development
 #
 # Run it from a console opened as administrator (install.cmd does that for you):
 #   irm https://raw.githubusercontent.com/serard-lab/SErardLab.PoSh/main/bootstrap.ps1 | iex
@@ -232,7 +235,7 @@ $scripts = Join-Path $root 'scripts'
 
 # --- 1. PowerShell 7, then restart under pwsh ---------------------------------------
 if (-not $isCore) {
-    Write-Step '1/10 PowerShell 7'
+    Write-Step '1/13 PowerShell 7'
     try {
         Install-LatestPwsh
     }
@@ -263,7 +266,7 @@ if (-not $isCore) {
 # From here on: PowerShell 7
 $hostExe = (Get-Process -Id $PID).Path
 $errors  = New-Object System.Collections.Generic.List[string]
-Write-Step "1/10 PowerShell 7: running PowerShell $($PSVersionTable.PSVersion) ($hostExe)"
+Write-Step "1/13 PowerShell 7: running PowerShell $($PSVersionTable.PSVersion) ($hostExe)"
 # install.cmd may have extracted pwsh from the USB drive, which registers nothing
 if ($hostExe -like "$pwshDir\*") {
     Add-MachinePath $pwshDir
@@ -279,10 +282,10 @@ $run = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File')
 # it creates a scheduled task that runs this bootstrap again under pwsh at sign-in; it
 # deletes the task once Windows is up to date, and the bootstrap carries on.
 if ($SkipWindowsUpdate) {
-    Write-Step '2/10 Windows updates: skipped (-SkipWindowsUpdate)'
+    Write-Step '2/13 Windows updates: skipped (-SkipWindowsUpdate)'
 }
 else {
-    Write-Step '2/10 Windows updates'
+    Write-Step '2/13 Windows updates'
     & $hostExe @run (Join-Path $scripts 'Update-Windows.ps1') -ResumeScript (Join-Path $root 'bootstrap.ps1')
     $code = $LASTEXITCODE
     switch ($code) {
@@ -295,7 +298,7 @@ else {
 # --- 3. Windows settings ------------------------------------------------------------
 # Long paths come before anything is cloned or installed. A failed setting does not
 # stop the others.
-Write-Step '3/10 Windows settings (long paths, High performance, hibernation)'
+Write-Step '3/13 Windows settings (long paths, High performance, hibernation)'
 foreach ($name in 'Enable-WindowsLongPaths', 'Enable-WindowsPerformanceMode', 'Enable-WindowsHibernation') {
     & $hostExe @run (Join-Path $scripts "$name.ps1")
     $code = $LASTEXITCODE
@@ -304,24 +307,43 @@ foreach ($name in 'Enable-WindowsLongPaths', 'Enable-WindowsPerformanceMode', 'E
 
 # --- 4. winget ----------------------------------------------------------------------
 # Without winget nothing else can be installed: an error here stops the bootstrap
-Write-Step '4/10 winget'
+Write-Step '4/13 winget'
 Install-WinGet
 
 # --- 5. Software (winget) -----------------------------------------------------------
-Write-Step '5/10 Installing software (winget)'
+Write-Step '5/13 Installing software (winget)'
 & $hostExe @run (Join-Path $scripts 'Install-WingetApps.ps1')
 $code = $LASTEXITCODE
 if ($code -ne 0) { $errors.Add("Install-WingetApps.ps1 (code $code)") }
 Update-SessionPath
 
-# --- 6. Startup applications --------------------------------------------------------
-Write-Step '6/10 Startup applications (GestureSign, AltSnap)'
+# --- 6. VS Code extensions ---------------------------------------------------------
+Write-Step '6/13 VS Code and VS Code Insiders extensions'
+& $hostExe @run (Join-Path $scripts 'Install-VSCodeExtensions.ps1')
+$code = $LASTEXITCODE
+if ($code -ne 0) { $errors.Add("Install-VSCodeExtensions.ps1 (code $code)") }
+
+# --- 7. Start menu pins -------------------------------------------------------------
+# After the software and before anything else is pinned: replaces the current pins
+Write-Step '7/13 Start menu pins'
+& $hostExe @run (Join-Path $scripts 'Set-StartPins.ps1')
+$code = $LASTEXITCODE
+if ($code -ne 0) { $errors.Add("Set-StartPins.ps1 (code $code)") }
+
+# --- 8. Taskbar web links -----------------------------------------------------------
+Write-Step '8/13 Taskbar web links (Firefox)'
+& $hostExe @run (Join-Path $scripts 'Set-TaskbarLinks.ps1')
+$code = $LASTEXITCODE
+if ($code -ne 0) { $errors.Add("Set-TaskbarLinks.ps1 (code $code)") }
+
+# --- 9. Startup applications --------------------------------------------------------
+Write-Step '9/13 Startup applications (GestureSign, AltSnap)'
 & $hostExe @run (Join-Path $scripts 'Register-StartupApps.ps1')
 $code = $LASTEXITCODE
 if ($code -ne 0) { $errors.Add("Register-StartupApps.ps1 (code $code)") }
 
-# --- 7. Git -------------------------------------------------------------------------
-Write-Step '7/10 Git configuration'
+# --- 10. Git -------------------------------------------------------------------------
+Write-Step '10/13 Git configuration'
 if (-not (Get-Command git.exe -ErrorAction SilentlyContinue)) {
     $errors.Add('git not found: Initialize-Git.ps1 not run')
 }
@@ -331,16 +353,16 @@ else {
     if ($code -ne 0) { $errors.Add("Initialize-Git.ps1 (code $code)") }
 }
 
-# --- 8. GitHub: gh CLI and SSH access -----------------------------------------------
+# --- 11. GitHub: gh CLI and SSH access -----------------------------------------------
 # Interactive: gh asks to enter a one-time code at https://github.com/login/device
-Write-Step '8/10 GitHub CLI and SSH access (sign-in required)'
+Write-Step '11/13 GitHub CLI and SSH access (sign-in required)'
 & $hostExe @run (Join-Path $scripts 'Initialize-GitHub.ps1')
 $code = $LASTEXITCODE
 $githubOk = ($code -eq 0)
 if (-not $githubOk) { $errors.Add("Initialize-GitHub.ps1 (code $code)") }
 
-# --- 9. Repositories ----------------------------------------------------------------
-Write-Step '9/10 Cloning repositories into C:\code'
+# --- 12. Repositories ----------------------------------------------------------------
+Write-Step '12/13 Cloning repositories into C:\code'
 if (-not $githubOk) {
     $errors.Add('Clone-Repositories.ps1 not run: SSH access to GitHub is not set up')
 }
@@ -350,10 +372,10 @@ else {
     if ($code -ne 0) { $errors.Add("Clone-Repositories.ps1 (code $code)") }
 }
 
-# --- 10. Microsoft Defender exclusions ----------------------------------------------
+# --- 13. Microsoft Defender exclusions ----------------------------------------------
 # Last: only folders that exist are excluded (C:\code, Program Files\dotnet, VS Code
 # Insiders...), so they must be cloned and installed first
-Write-Step '10/10 Microsoft Defender exclusions for development'
+Write-Step '13/13 Microsoft Defender exclusions for development'
 if (-not (Get-Command Add-MpPreference -ErrorAction SilentlyContinue)) {
     Write-Host 'Microsoft Defender is not available on this machine: skipped.'
 }

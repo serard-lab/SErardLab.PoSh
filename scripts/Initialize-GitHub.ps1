@@ -127,6 +127,12 @@ $keyBody   = ($publicKey -split ' ')[0..1] -join ' '   # type + key, without the
 
 $accountKeys = Invoke-Native { gh api user/keys --jq '.[].key' 2>$null }
 if ($LASTEXITCODE -ne 0) {
+    # gh cannot refresh a token given through the environment
+    if ($env:GH_TOKEN -or $env:GITHUB_TOKEN) {
+        throw ('The token in GH_TOKEN (or GITHUB_TOKEN) cannot read the account''s SSH keys: it needs ' +
+            'the admin:public_key scope (classic token), or the "Git SSH keys" account permission, ' +
+            'read and write (fine-grained token).')
+    }
     # Signed in earlier without the scope needed to manage SSH keys
     Write-Host 'Additional GitHub permission needed to manage SSH keys (admin:public_key).' -ForegroundColor Yellow
     gh auth refresh --hostname github.com --scopes admin:public_key
@@ -148,6 +154,8 @@ $reply = Invoke-Native { & $ssh -T -o BatchMode=yes -i ($KeyPath -replace '\\', 
 $reply = (@($reply) | ForEach-Object { "$_" }) -join ' '
 if ($reply -match 'successfully authenticated') {
     Write-Host "[=] SSH access to GitHub OK: $($reply.Trim())" -ForegroundColor Green
+    # Otherwise the script would exit with ssh's code (1)
+    exit 0
 }
 else {
     throw "SSH access to GitHub failed: $($reply.Trim())"
