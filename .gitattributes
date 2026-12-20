@@ -1,0 +1,7 @@
+# Fins de ligne LF dans le dépôt et dans la copie de travail,
+# quel que soit le réglage core.autocrlf de la machine.
+* text=auto eol=lf
+
+# Les scripts batch Windows ont besoin de CRLF.
+*.bat text eol=crlf
+*.cmd text eol=crlf
