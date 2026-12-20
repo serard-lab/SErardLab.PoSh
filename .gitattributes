@@ -1,7 +1,8 @@
-# Fins de ligne LF dans le dépôt et dans la copie de travail,
-# quel que soit le réglage core.autocrlf de la machine.
+# LF line endings in the repository and in the working tree,
+# whatever the machine's core.autocrlf setting.
 * text=auto eol=lf
 
-# Les scripts batch Windows ont besoin de CRLF.
-*.bat text eol=crlf
-*.cmd text eol=crlf
+# Windows batch scripts need CRLF. They are stored as-is (CRLF), so that a direct
+# download from GitHub is CRLF too.
+*.bat -text
+*.cmd -text
