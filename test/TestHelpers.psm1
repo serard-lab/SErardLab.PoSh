@@ -52,8 +52,9 @@ function Invoke-TestProcess {
         [Environment]::SetEnvironmentVariable($name, $Environment[$name])
     }
     try {
+        # Without terminal colour codes: the XML test report cannot hold them
         $output = @(& $Exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $file 2>&1 |
-            ForEach-Object { "$_" })
+            ForEach-Object { "$_" -replace '\x1b\[[0-9;?]*[A-Za-z]', '' })
         $code = $LASTEXITCODE
     }
     finally {
