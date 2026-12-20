@@ -154,6 +154,8 @@ $reply = Invoke-Native { & $ssh -T -o BatchMode=yes -i ($KeyPath -replace '\\', 
 $reply = (@($reply) | ForEach-Object { "$_" }) -join ' '
 if ($reply -match 'successfully authenticated') {
     Write-Host "[=] SSH access to GitHub OK: $($reply.Trim())" -ForegroundColor Green
+    # Otherwise the script would exit with ssh's code (1)
+    exit 0
 }
 else {
     throw "SSH access to GitHub failed: $($reply.Trim())"

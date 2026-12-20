@@ -1,7 +1,7 @@
 #requires -Version 7.7
 <#
 .SYNOPSIS
-    Runs the tests with Pester 5.
+    Runs the tests with Pester 6.3.0.
 
 .DESCRIPTION
     By default, runs the tests that change nothing on the machine and need no network.
@@ -13,7 +13,7 @@
       GitHub   adds an SSH key to the GitHub account and clones over SSH: GitHub Actions
                runner only, with a token in GH_TOKEN.
 
-    Installs Pester 5 for the current user if it is missing.
+    Installs Pester 6.3.0 for the current user if it is missing.
 
 .PARAMETER Tag
     Runs only the tests with these tags.
@@ -40,14 +40,13 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-$pester = Get-Module Pester -ListAvailable |
-    Where-Object { $_.Version.Major -eq 5 -and $_.Version -ge [version]'5.5.0' } |
-    Sort-Object Version -Descending | Select-Object -First 1
+# The Pester version the tests are written for: change it here only
+$pesterVersion = [version]'6.3.0'
+$pester = Get-Module Pester -ListAvailable | Where-Object { $_.Version -eq $pesterVersion } | Select-Object -First 1
 if (-not $pester) {
-    Write-Host 'Installing Pester 5...'
-    Install-PSResource -Name Pester -Version '[5.5.0, 6.0.0)' -Repository PSGallery -Scope CurrentUser -TrustRepository
-    $pester = Get-Module Pester -ListAvailable | Where-Object { $_.Version.Major -eq 5 } |
-        Sort-Object Version -Descending | Select-Object -First 1
+    Write-Host "Installing Pester $pesterVersion..."
+    Install-PSResource -Name Pester -Version $pesterVersion.ToString() -Repository PSGallery -Scope CurrentUser -TrustRepository
+    $pester = Get-Module Pester -ListAvailable | Where-Object { $_.Version -eq $pesterVersion } | Select-Object -First 1
 }
 Import-Module $pester.Path -Force
 

@@ -329,7 +329,7 @@ Details:
 
 ## Tests
 
-Pester 5 tests, in [`test/`](test/). Run them under PowerShell 7.7 or later (Pester 5 is installed for the current user if missing):
+Pester 6.3.0 tests, in [`test/`](test/). Run them under PowerShell 7.7 or later (Pester 6.3.0 is installed for the current user if missing):
 
 ```powershell
 # Default: changes nothing on the machine, no download
