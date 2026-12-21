@@ -1,0 +1,42 @@
+{
+  "$schema": "https://raw.githubusercontent.com/Fortigi/PSMutant/main/schemas/v1/config.schema.json",
+  "_mutate": "The Enable-Windows*.ps1 and Fix-WindowsDefender.ps1 wrappers hold no logic (theirs is in scripts/lib, mutated), and would score a vacuous 100%. Initialize-Git.ps1 (no logic, and UTF-8 with BOM, which PSMutant's rewrite would drop) and Initialize-GitHub.ps1 (its tests only run on GitHub Actions) are left out.",
+  "mutate": [
+    "bootstrap.ps1",
+    "scripts/Clone-Repositories.ps1",
+    "scripts/Copy-InstallerToUsb.ps1",
+    "scripts/Install-VSCodeExtensions.ps1",
+    "scripts/Install-WingetApps.ps1",
+    "scripts/Register-StartupApps.ps1",
+    "scripts/Set-StartPins.ps1",
+    "scripts/Set-TaskbarLinks.ps1",
+    "scripts/Update-Windows.ps1",
+    "scripts/lib/Enable-WindowsHibernation.psm1",
+    "scripts/lib/Enable-WindowsLongPaths.psm1",
+    "scripts/lib/Enable-WindowsPerformanceMode.psm1",
+    "scripts/lib/Fix-WindowsDefender.psm1"
+  ],
+  "tests": {
+    "bootstrap.ps1": ["test/bootstrap.Tests.ps1"],
+    "scripts/Clone-Repositories.ps1": ["test/Clone-Repositories.Tests.ps1"],
+    "scripts/Copy-InstallerToUsb.ps1": ["test/Copy-InstallerToUsb.Tests.ps1"],
+    "scripts/Install-VSCodeExtensions.ps1": ["test/Install-VSCodeExtensions.Tests.ps1"],
+    "scripts/Install-WingetApps.ps1": ["test/Install-WingetApps.Tests.ps1"],
+    "scripts/Register-StartupApps.ps1": ["test/Register-StartupApps.Tests.ps1"],
+    "scripts/Set-StartPins.ps1": ["test/Set-StartPins.Tests.ps1"],
+    "scripts/Set-TaskbarLinks.ps1": ["test/Set-TaskbarLinks.Tests.ps1"],
+    "scripts/Update-Windows.ps1": ["test/Update-Windows.Tests.ps1"],
+    "scripts/lib/Enable-WindowsHibernation.psm1": ["test/WindowsSettings.Tests.ps1"],
+    "scripts/lib/Enable-WindowsLongPaths.psm1": ["test/WindowsSettings.Tests.ps1"],
+    "scripts/lib/Enable-WindowsPerformanceMode.psm1": ["test/WindowsSettings.Tests.ps1"],
+    "scripts/lib/Fix-WindowsDefender.psm1": ["test/WindowsSettings.Tests.ps1"]
+  },
+  "_coveredLinesOnly": "The tests run most scripts in child processes (pwsh and Windows PowerShell 5.1), which Pester's in-process coverage cannot see: filtering on it would drop those mutants.",
+  "coveredLinesOnly": false,
+  "operators": ["BinaryOperator", "BooleanLiteral", "NumberLiteral", "NegationRemoval", "ConditionForcing", "ComparisonOperator"],
+  "sandboxSubtrees": ["bootstrap.ps1", "install.cmd", "scripts", "test", "data"],
+  "workers": 4,
+  "thresholds": { "high": 85, "low": 70, "break": null },
+  "reportPath": "test/results/mutation/ps-mutation.json",
+  "sarifPath": "test/results/mutation/ps-mutation.sarif"
+}

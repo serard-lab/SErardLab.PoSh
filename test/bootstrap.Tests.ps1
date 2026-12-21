@@ -155,7 +155,7 @@ Describe 'Add-MachinePath' -Tag 'System' -Skip:(-not (Test-DisposableMachine)) {
     }
 }
 
-Describe 'Install-LatestPwsh, real download under Windows PowerShell 5.1' -Tag 'Network' {
+Describe 'Install-LatestPwsh, real download under Windows PowerShell 5.1' -Tag 'Network' -Skip:(Test-MutationRun) {
     It 'installs the latest PowerShell 7 into a folder, then finds it up to date' {
         $target = Join-Path $TestDrive 'PowerShell\7'
         $bootstrap = Join-Path (Get-RepositoryRoot) 'bootstrap.ps1'

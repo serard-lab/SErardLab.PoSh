@@ -1,7 +1,7 @@
 #requires -Version 7.7
 <#
 .SYNOPSIS
-    Runs the tests with Pester 6.3.0.
+    Runs the tests with Pester (6.3.0 or later; the latest one with -CI).
 
 .DESCRIPTION
     By default, runs the tests that change nothing on the machine and need no network.
@@ -13,7 +13,7 @@
       GitHub   adds an SSH key to the GitHub account and clones over SSH: GitHub Actions
                runner only, with a token in GH_TOKEN.
 
-    Installs Pester 6.3.0 for the current user if it is missing.
+    Installs Pester for the current user if it is missing.
 
 .PARAMETER Tag
     Runs only the tests with these tags.
@@ -22,7 +22,7 @@
     Adds these tags to the default run.
 
 .PARAMETER CI
-    Writes the results to test\results\ (NUnit XML) and formats errors for GitHub Actions.
+    Writes the results to test\results\ (NUnit XML), formats errors for GitHub Actions, and uses the latest Pester from the PowerShell Gallery.
 
 .EXAMPLE
     .\test\Invoke-Tests.ps1
@@ -40,15 +40,9 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-# The Pester version the tests are written for: change it here only
-$pesterVersion = [version]'6.3.0'
-$pester = Get-Module Pester -ListAvailable | Where-Object { $_.Version -eq $pesterVersion } | Select-Object -First 1
-if (-not $pester) {
-    Write-Host "Installing Pester $pesterVersion..."
-    Install-PSResource -Name Pester -Version $pesterVersion.ToString() -Repository PSGallery -Scope CurrentUser -TrustRepository
-    $pester = Get-Module Pester -ListAvailable | Where-Object { $_.Version -eq $pesterVersion } | Select-Object -First 1
-}
-Import-Module $pester.Path -Force
+# Pester 6.3.0 or later; in CI (GitHub Actions), the latest version on the PowerShell Gallery
+Import-Module (Join-Path $PSScriptRoot 'TestHelpers.psm1') -Force
+Import-TestModule -Name Pester -MinimumVersion 6.3.0 -Latest:$CI
 
 $config = New-PesterConfiguration
 $config.Run.Path = $Path

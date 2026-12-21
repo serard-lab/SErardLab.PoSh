@@ -329,7 +329,7 @@ Details:
 
 ## Tests
 
-Pester 6.3.0 tests, in [`test/`](test/). Run them under PowerShell 7.7 or later (Pester 6.3.0 is installed for the current user if missing):
+Pester tests, in [`test/`](test/). Run them under PowerShell 7.7 or later, with Pester 6.3.0 or later (installed for the current user if missing; the GitHub workflows use the latest one):
 
 ```powershell
 # Default: changes nothing on the machine, no download
@@ -351,6 +351,34 @@ Tagged tests run on GitHub Actions only (`.github/workflows/tests.yml`, on pull 
 | `Network` | Downloads and installs PowerShell 7 for real, into a test folder. |
 | `System` | Applies the Windows settings for real (long paths, power plan, Defender exclusions, startup tasks, machine `PATH`). |
 | `GitHub` | Runs `Initialize-GitHub.ps1` against the GitHub account: creates an SSH key, adds it to the account, checks SSH access, clones over SSH, then deletes the key from the account. Needs the `GH_TOKEN` repository secret: a classic token with the `admin:public_key` scope, or a fine-grained token with the "Git SSH keys" account permission (read and write). Without the secret, these tests are skipped. |
+
+### Mutation testing
+
+[PSMutant](https://www.powershellgallery.com/packages/PSMutant) checks that the tests actually catch bugs. It copies the repository into a temporary folder, injects one small fault at a time into a script (a mutant: `-eq` turned into `-ne`, a condition forced to `$true`, a `-not` removed...) and runs that script's tests. A mutant the tests do not notice survives: it points to a missing assertion. The score is the share of mutants killed.
+
+Mutants run on GitHub Actions only, with the latest Pester and PSMutant from the PowerShell Gallery (the tests job uses the latest Pester too):
+
+- on each pull request, the "Mutation testing of the changed scripts" job of the Tests workflow mutates the scripts the pull request changes;
+- the "Mutation testing" workflow ([`.github/workflows/mutation.yml`](.github/workflows/mutation.yml)) mutates every script, or the files given, when started by hand or by [`test/Invoke-Mutations.ps1`](test/Invoke-Mutations.ps1).
+
+From a workstation, `Invoke-Mutations.ps1` runs nothing locally: it starts that workflow on the current branch (which must be pushed as it is) with the GitHub CLI, and prints the run's link.
+
+```powershell
+# What would be mutated, per file and operator, without running anything
+.\test\Invoke-Mutations.ps1 -ListOnly
+
+# Only some scripts, following the run until it ends
+.\test\Invoke-Mutations.ps1 -File scripts/Set-TaskbarLinks.ps1 -Wait
+
+# Everything (several hundred mutants)
+.\test\Invoke-Mutations.ps1
+```
+
+- [`test/psmutant.config.json`](test/psmutant.config.json) lists the files to mutate, the tests of each one and the operators. `Initialize-Git.ps1` (no logic), `Initialize-GitHub.ps1` (tested against the GitHub account only) and the `Enable-Windows*.ps1` and `Fix-WindowsDefender.ps1` wrappers (their logic is in `scripts/lib`, which is mutated) are left out.
+- The tests run the scripts in child processes, which Pester's coverage cannot see, so every mutant is evaluated (`coveredLinesOnly` is off).
+- During a campaign, the `Network`, `System` and `GitHub` tests skip themselves (PSMutant does not filter by tag).
+- Survivors appear as warnings on the run (and on the pull request); the reports (JSON, and SARIF for the survivors) are the run's `mutation-reports` artifact.
+
 ## Repository conventions
 
 - The repository uses SHA-256 as its Git hash algorithm.

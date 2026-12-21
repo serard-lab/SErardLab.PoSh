@@ -69,8 +69,14 @@ Describe 'GitHub setup' -Tag 'GitHub' -Skip:(-not $canRun) {
             -Arguments "-Root $(ConvertTo-PSLiteral $root) -Repositories 'SErardLab.PoSh', 'PoSh.PoSh'"
 
         $result.ExitCode | Should -Be 0 -Because $result.Text
-        git -C (Join-Path $root 'SErardLab.PoSh') rev-parse --abbrev-ref HEAD | Should -Be 'develop'
-        git -C (Join-Path $root 'SErardLab.PoSh') remote get-url origin | Should -Be 'git@github.com:serard-lab/SErardLab.PoSh.git'
-        Join-Path $root 'PoSh.PoSh\.git' | Should -Exist
+        foreach ($name in 'SErardLab.PoSh', 'PoSh.PoSh') {
+            $url = "git@github.com:serard-lab/$name.git"
+            # The expected branch, read from GitHub: develop when the repository has one,
+            # otherwise its default branch (develop is deleted after each squash merge)
+            $expected = if (git ls-remote --heads $url develop) { 'develop' }
+            else { ((git ls-remote --symref $url HEAD | Select-Object -First 1) -replace '^ref: refs/heads/(\S+)\s+HEAD$', '$1') }
+            git -C (Join-Path $root $name) rev-parse --abbrev-ref HEAD | Should -Be $expected -Because $name
+            git -C (Join-Path $root $name) remote get-url origin | Should -Be $url
+        }
     }
 }

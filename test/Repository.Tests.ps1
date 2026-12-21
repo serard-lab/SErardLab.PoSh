@@ -55,7 +55,7 @@ Describe 'Line endings' {
 
     It 'text files other than .cmd use LF only' {
         $withCr = Get-ChildItem -LiteralPath $root -Recurse -File -Include *.ps1, *.psm1, *.md, *.yml, *.vsconfig, *.txt, *.json, .gitattributes, .gitignore |
-            Where-Object { $_.FullName -notmatch '\\\.git\\' -and [IO.File]::ReadAllText($_.FullName).Contains("`r") } |
+            Where-Object { $_.FullName -notmatch '\\(\.git|test\\results)\\' -and [IO.File]::ReadAllText($_.FullName).Contains("`r") } |
             ForEach-Object { $_.Name }
         $withCr | Should -BeNullOrEmpty
     }

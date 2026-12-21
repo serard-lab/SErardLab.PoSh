@@ -12,9 +12,7 @@ BeforeAll {
 
     $media = Join-Path $TestDrive 'media'
     New-Item -ItemType Directory -Path $media | Out-Null
-    $drive = Get-FreeDriveLetter
-    subst.exe $drive $media
-    if ($LASTEXITCODE -ne 0) { throw "subst $drive failed." }
+    $drive = Mount-SubstDrive $media
     $root = "$drive\"
     $unattend = Join-Path $root 'autounattend.xml'
 
@@ -184,7 +182,7 @@ Describe 'Copy-InstallerToUsb.ps1 under <HostName>' -ForEach $hosts {
     }
 }
 
-Describe 'Copy-InstallerToUsb.ps1, PowerShell 7 zip' -Tag 'Network' {
+Describe 'Copy-InstallerToUsb.ps1, PowerShell 7 zip' -Tag 'Network' -Skip:(Test-MutationRun) {
     BeforeAll { Reset-Media }
 
     It 'copies the latest PowerShell 7 zip with its checksum, then finds it up to date' {
