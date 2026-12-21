@@ -79,8 +79,8 @@ The bootstrap numbers its steps 1/13 to 13/13: PowerShell 7, Windows updates, th
 D:\install.cmd -SkipWindowsUpdate
 & ([scriptblock]::Create((irm https://raw.githubusercontent.com/serard-lab/SErardLab.PoSh/main/bootstrap.ps1))) -SkipWindowsUpdate
 
-# Test the develop branch: its bootstrap, and its scripts (-Branch)
-& ([scriptblock]::Create((irm https://raw.githubusercontent.com/serard-lab/SErardLab.PoSh/develop/bootstrap.ps1))) -Branch develop
+# Test a pull request's branch before merging it: its bootstrap, and its scripts (-Branch)
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/serard-lab/SErardLab.PoSh/my-branch/bootstrap.ps1))) -Branch my-branch
 
 # From a local clone: uses the clone's scripts instead of downloading the repository
 .\bootstrap.ps1
@@ -300,7 +300,7 @@ Each step is skipped when already done.
 
 Clones the repositories into `C:\code` over SSH (`git@github.com:serard-lab/...`): Quietly, PoSh.PoSh, Requirements and SErardLab.PoSh.
 
-- The `develop` branch is checked out. A repository without a `develop` branch is cloned on its default branch, with a warning (currently PoSh.PoSh, on `main`).
+- The `develop` branch is checked out (currently Quietly and Requirements). A repository without a `develop` branch is cloned on its default branch, with a warning (currently PoSh.PoSh and SErardLab.PoSh, on `main`).
 - A repository whose folder already exists is skipped: nothing is overwritten.
 - SSH access must be set up first, with [`Initialize-GitHub.ps1`](#scriptsinitialize-githubps1).
 
@@ -356,7 +356,7 @@ Pester tests, in [`test/`](test/). Run them under PowerShell 7.7 or later, with 
 
 The scripts are run in a new process under both Windows PowerShell 5.1 and PowerShell 7 wherever they claim to work with both. What would change the machine is replaced: `winget`, Defender and `powercfg` are mocked, Git remotes are local repositories in a test folder (`url.<base>.insteadOf`), the Git configuration goes to a test file (`GIT_CONFIG_GLOBAL`), and the USB drive is a test folder mounted with `subst`. `install.cmd` is not run as a whole: its PowerShell 7 extraction routine is run on its own.
 
-Tagged tests run on GitHub Actions only (`.github/workflows/tests.yml`, on pull requests to `develop` and `main`, or run by hand), since the runner is thrown away after the job:
+Tagged tests run on GitHub Actions only (`.github/workflows/tests.yml`, on pull requests to `main` or to a `feature/`, `chore/` or `fix/` branch, or run by hand), since the runner is thrown away after the job:
 
 | Tag | What it does |
 | --- | --- |
@@ -394,5 +394,5 @@ From a workstation, `Invoke-Mutations.ps1` runs nothing locally: it starts that 
 ## Repository conventions
 
 - The repository uses SHA-256 as its Git hash algorithm.
-- Branches: work happens on `develop`; `main` receives it through pull requests. The setup (`install.cmd`, the `irm` one-liner, the scripts the bootstrap downloads) always comes from `main`, while [`Clone-Repositories.ps1`](#scriptsclone-repositoriesps1) checks out `develop` to work on.
+- Branches: `main` is the default branch and the only long-lived one. Each change is made on its own branch, named with a `feature/`, `chore/` or `fix/` prefix (`feature/taskbar-links`, `fix/clone-branch`...), and reaches `main` through a pull request, squash-merged; GitHub then deletes the branch. The tests run on pull requests to `main`, and to a `feature/`, `chore/` or `fix/` branch when one pull request is based on another. The setup (`install.cmd`, the `irm` one-liner, the scripts the bootstrap downloads) always comes from `main`.
 - Line endings: LF everywhere, enforced by [`.gitattributes`](.gitattributes), except for `.bat` and `.cmd` files, which are stored as CRLF without conversion (`cmd.exe` misreads LF line endings).
