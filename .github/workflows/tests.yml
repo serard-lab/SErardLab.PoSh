@@ -1,9 +1,11 @@
 name: Tests
 
-# Only for pull requests (opened, updated, reopened), or run by hand
+# Only for pull requests (opened, updated, reopened), or run by hand.
+# The branches are the pull request's target: main, or a feature/, chore/ or fix/
+# branch when a pull request is based on another one
 on:
   pull_request:
-    branches: [develop, main]
+    branches: [main, 'feature/**', 'chore/**', 'fix/**']
   workflow_dispatch:
 
 permissions:
