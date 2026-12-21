@@ -111,9 +111,21 @@ function Get-TestFileHash([string]$Path) {
 # A free drive letter, from Z: down, for subst
 function Get-FreeDriveLetter {
     $used = [IO.DriveInfo]::GetDrives() | ForEach-Object { $_.Name.Substring(0, 1).ToUpperInvariant() }
-    $free = [char[]](90..68) | Where-Object { $used -notcontains [string]$_ } | Select-Object -First 1
+    # A random free letter: parallel mutation workers would all pick the same first one
+    $free = [char[]](90..68) | Where-Object { $used -notcontains [string]$_ } | Get-Random
     if (-not $free) { throw 'No free drive letter for subst.' }
     return "$($free):"
+}
+
+# Mounts a folder as a drive letter with subst; tries another letter when one is taken
+# meanwhile (by another process running the same tests)
+function Mount-SubstDrive([string]$Path) {
+    for ($attempt = 0; $attempt -lt 10; $attempt++) {
+        $drive = Get-FreeDriveLetter
+        subst.exe $drive $Path 2>$null | Out-Null
+        if ($LASTEXITCODE -eq 0) { return $drive }
+    }
+    throw "subst failed for $Path."
 }
 
 # Git makes its object files read-only, which stops Pester from deleting TestDrive
@@ -122,10 +134,46 @@ function Clear-ReadOnly([string]$Path) {
         Where-Object { $_.IsReadOnly } | ForEach-Object { $_.IsReadOnly = $false }
 }
 
+# PSMutant runs every test of a covering file, whatever its tags: during a mutation
+# campaign (Invoke-Mutations.ps1 sets SERARDLAB_MUTATION), the tests that download or
+# change the machine skip themselves, or they would run once per mutant
+function Test-MutationRun {
+    return [bool]$env:SERARDLAB_MUTATION
+}
+
 # Tests that change the machine (registry, power plan, Defender, GitHub account) only
 # run on a GitHub Actions runner, which is thrown away after the job
 function Test-DisposableMachine {
-    return ($env:GITHUB_ACTIONS -eq 'true')
+    return ($env:GITHUB_ACTIONS -eq 'true') -and -not (Test-MutationRun)
+}
+
+# Imports a test tool module (Pester, PSMutant): the newest version installed, at least
+# MinimumVersion; with -Latest, the latest version on the PowerShell Gallery, installed for
+# the current user if missing (what the GitHub workflows use)
+function Import-TestModule {
+    param(
+        [Parameter(Mandatory)][string]$Name,
+        [Parameter(Mandatory)][version]$MinimumVersion,
+        [switch]$Latest
+    )
+    $wanted = $null
+    if ($Latest) {
+        $wanted = [version]((Find-PSResource -Name $Name -Repository PSGallery -ErrorAction Stop).Version.ToString())
+        if ($wanted -lt $MinimumVersion) { throw "$Name $wanted on the PowerShell Gallery is older than $MinimumVersion." }
+    }
+    $installed = Get-Module $Name -ListAvailable | Where-Object { $_.Version -ge $MinimumVersion } | Sort-Object Version -Descending
+    $module = if ($wanted) { $installed | Where-Object { $_.Version -eq $wanted } | Select-Object -First 1 } else { $installed | Select-Object -First 1 }
+    if (-not $module) {
+        Write-Host "Installing $Name $(if ($wanted) { $wanted } else { 'latest' })..."
+        $install = @{ Name = $Name; Repository = 'PSGallery'; Scope = 'CurrentUser'; TrustRepository = $true }
+        if ($wanted) { $install.Version = $wanted.ToString() }
+        Install-PSResource @install
+        $installed = Get-Module $Name -ListAvailable | Where-Object { $_.Version -ge $MinimumVersion } | Sort-Object Version -Descending
+        $module = if ($wanted) { $installed | Where-Object { $_.Version -eq $wanted } | Select-Object -First 1 } else { $installed | Select-Object -First 1 }
+    }
+    if (-not $module) { throw "$Name $MinimumVersion or later could not be installed." }
+    Import-Module $module.Path -Force -Global
+    Write-Host "$Name $($module.Version)"
 }
 
 Export-ModuleMember -Function *
