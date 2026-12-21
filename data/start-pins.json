@@ -35,6 +35,12 @@
     },
     {
       "desktopAppLink": "%APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Cursor.lnk"
+    },
+    {
+      "packagedAppId": "33823Nicke.ScreenToGif_2x767s2hdsvqy!ScreenToGif"
+    },
+    {
+      "desktopAppLink": "%APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Bitwarden.lnk"
     }
   ]
 }
