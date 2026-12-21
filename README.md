@@ -134,6 +134,18 @@ pwsh -File .\scripts\Fix-WindowsDefender.ps1 -WhatIf
 
 > **Security:** excluded folders and processes are no longer scanned by Defender. That is the point (builds and clones are much faster), but malware dropped in `C:\code` or run as `node.exe` would not be detected either.
 
+### `scripts/Profile-MsMpEng.ps1`
+
+Finds what Microsoft Defender's real-time scanning (`MsMpEng.exe`) spends its time on, to choose the exclusions of `Fix-WindowsDefender.ps1`. It records a Defender performance trace while you reproduce the slow work (a build, a clone...), then prints the processes, files and extensions that cost the most scanning time (top 10, 20 and 10). The bootstrap does not run it.
+
+- It needs PowerShell 7.7 or later, administrator rights and the `ConfigDefenderPerformance` module, which comes with Defender.
+- Press Enter to stop recording. The trace is saved to `-OutputFile` (`.\defender.etl` by default); `Get-MpPerformanceReport` can read it again later.
+
+```powershell
+pwsh -File .\scripts\Profile-MsMpEng.ps1
+pwsh -File .\scripts\Profile-MsMpEng.ps1 -OutputFile C:\temp\build.etl
+```
+
 ### `scripts/Install-WingetApps.ps1`
 
 Installs the machine's software with winget, each at a pinned version. The list was extracted on 2026-12-20 with `winget export --include-versions`.
