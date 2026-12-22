@@ -41,6 +41,7 @@ $packages = [ordered]@{
     'NickeManarin.ScreenToGif'               = '2.43.2'            # installed: 2.43.2.0
     'PlummersSoftwareLLC.TMOG'               = '1.0.0.0'           # installed: 1.1.1.0 (not on winget)
     'Bitwarden.Bitwarden'                    = '2026.11.2'
+    'PlummersSoftwareLLC.TMOG'               = '1.0.0.0'
 
     # --- Browser, communication, office ----------------------------------------------
     'Google.Chrome.EXE'                      = '159.0.8154.108'
@@ -71,7 +72,7 @@ $packages = [ordered]@{
     'RedHat.Podman-Desktop'                  = '1.31.0'
     'Hashicorp.Packer'                       = '1.16.3'
     'Hashicorp.Vagrant'                      = '2.4.9'
-
+    'Rufus.Rufus'                            = '4.16'
     # --- Languages, SDKs and build ---------------------------------------------------
     'Microsoft.DotNet.SDK.10'                = '10.0.405'
     'Microsoft.DotNet.SDK.11'                = '11.0.101'

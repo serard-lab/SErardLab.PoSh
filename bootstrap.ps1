@@ -337,7 +337,7 @@ $code = $LASTEXITCODE
 if ($code -ne 0) { $errors.Add("Set-TaskbarLinks.ps1 (code $code)") }
 
 # --- 9. Startup applications --------------------------------------------------------
-Write-Step '9/13 Startup applications (GestureSign, AltSnap)'
+Write-Step '9/13 Startup applications (GestureSign, AltSnap, TMOG)'
 & $hostExe @run (Join-Path $scripts 'Register-StartupApps.ps1')
 $code = $LASTEXITCODE
 if ($code -ne 0) { $errors.Add("Register-StartupApps.ps1 (code $code)") }
@@ -389,7 +389,7 @@ else {
 Write-Host ''
 if ($errors.Count -eq 0) {
     Write-Host 'Setup complete.' -ForegroundColor Green
-    Write-Host 'Sign in to a new Windows session to start GestureSign and AltSnap as administrator.'
+    Write-Host 'Sign in to a new Windows session to start GestureSign, AltSnap and TMOG as administrator.'
 }
 else {
     Write-Host 'Setup complete, with errors:' -ForegroundColor Yellow

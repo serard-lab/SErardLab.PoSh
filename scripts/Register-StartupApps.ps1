@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Starts GestureSign and AltSnap as administrator at Windows sign-in.
+    Starts GestureSign, AltSnap and Task Manager TMOG as administrator at Windows sign-in.
 
 .DESCRIPTION
     Creates (or removes with -Remove) one scheduled task per application, triggered
@@ -59,6 +59,9 @@ $apps = [ordered]@{
         "$env:APPDATA\AltSnap\AltSnap.exe"
         "$env:ProgramFiles\AltSnap\AltSnap.exe"
         "${env:ProgramFiles(x86)}\AltSnap\AltSnap.exe"
+    )
+    'TMOG'        = @(
+        "$env:ProgramFiles\Task Manager TMOG\Task Manager.exe"
     )
 }
 

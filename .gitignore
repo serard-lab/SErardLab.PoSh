@@ -1,2 +1,12 @@
 # Test results (test\Invoke-Tests.ps1 -CI)
 test/results/
+# Install media: tools and ISOs of scripts/Get-Tiny11Tools.ps1, New-Tiny11Iso.ps1,
+# New-InstallerIso.ps1 and Write-IsoToUsb.ps1
+/iso/
+# Packer test VM: working copy of the ISO, ISO, VM export
+test/packer/windows11/work/
+test/packer/windows11/iso/
+test/packer/windows11/output/
+test/packer/windows11/box/
+test/packer/windows11/.vagrant/
+packer_cache/

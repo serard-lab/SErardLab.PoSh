@@ -142,9 +142,11 @@ function Test-MutationRun {
 }
 
 # Tests that change the machine (registry, power plan, Defender, GitHub account) only
-# run on a GitHub Actions runner, which is thrown away after the job
+# run on a machine that is thrown away afterwards: a GitHub Actions runner, or a copy of
+# the test VM started by Vagrant (test\packer\windows11\Vagrantfile), which sets
+# SERARDLAB_DISPOSABLE_MACHINE
 function Test-DisposableMachine {
-    return ($env:GITHUB_ACTIONS -eq 'true') -and -not (Test-MutationRun)
+    return ($env:GITHUB_ACTIONS -eq 'true' -or $env:SERARDLAB_DISPOSABLE_MACHINE -eq '1') -and -not (Test-MutationRun)
 }
 
 # Imports a test tool module (Pester, PSMutant): the newest version installed, at least

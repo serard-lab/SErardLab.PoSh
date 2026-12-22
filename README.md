@@ -14,7 +14,24 @@ Setup runs in three phases. Only the first one is manual; the second and third r
 
 ### Preparation: the USB drive
 
-Copy [`install.cmd`](install.cmd) to the root of the USB drive you use to install Windows (for example `D:\install.cmd`). [`Copy-InstallerToUsb.ps1`](#scriptscopy-installertousbps1) does it for you, finds the drive on its own, also copies PowerShell 7 to the drive, and edits the drive's `autounattend.xml` so that the setup starts by itself at the first sign-in:
+With tiny11, at each new Windows 11 release: download the Windows 11 ISO of Microsoft (<https://www.microsoft.com/software-download/windows11>) into `iso\` (ignored by git), then, in an administrator console:
+
+```powershell
+.\scripts\Update-Tiny11Iso.ps1 -WriteUsb
+```
+
+[`Update-Tiny11Iso.ps1`](#scriptsupdate-tiny11isops1) runs the other scripts, which also work on their own:
+
+```powershell
+.\scripts\Get-Tiny11Tools.ps1                       # Rufus, tiny11maker.ps1, oscdimg.exe into iso\
+.\scripts\New-Tiny11Iso.ps1 .\iso\Win11_French_x64.iso  # Microsoft ISO -> iso\tiny11.iso
+.\scripts\New-InstallerIso.ps1                      # -> iso\tiny11-install.iso, with install.cmd
+.\scripts\Test-InstallIso.ps1 .\iso\tiny11-install.iso -Installer  # checks an ISO or a drive
+.\scripts\Write-IsoToUsb.ps1                        # -> USB drive, with Rufus
+```
+ The [test VM](#test-vm-a-pc-from-scratch) installs that same `iso\tiny11-install.iso`.
+
+On a drive you already have, copy [`install.cmd`](install.cmd) to the root of the USB drive you use to install Windows (for example `D:\install.cmd`). [`Copy-InstallerToUsb.ps1`](#scriptscopy-installertousbps1) does it for you, finds the drive on its own, also copies PowerShell 7 to the drive, and edits the drive's `autounattend.xml` so that the setup starts by itself at the first sign-in:
 
 ```powershell
 .\scripts\Copy-InstallerToUsb.ps1
@@ -64,13 +81,13 @@ In the same console, still under PowerShell 7, the bootstrap goes on with:
 4. [`Install-VSCodeExtensions.ps1`](#scriptsinstall-vscodeextensionsps1): VS Code and VS Code Insiders extensions;
 5. [`Set-StartPins.ps1`](#scriptsset-startpinsps1): Start menu pins;
 6. [`Set-TaskbarLinks.ps1`](#scriptsset-taskbarlinksps1): web links pinned to the taskbar, opening in Firefox;
-7. [`Register-StartupApps.ps1`](#scriptsregister-startupappsps1): GestureSign and AltSnap at startup;
+7. [`Register-StartupApps.ps1`](#scriptsregister-startupappsps1): GestureSign, AltSnap and TMOG at startup;
 8. [`Initialize-Git.ps1`](#scriptsinitialize-gitps1): global Git configuration;
 9. [`Initialize-GitHub.ps1`](#scriptsinitialize-githubps1): GitHub CLI and SSH access. **This step needs you**: gh shows a one-time code to enter at <https://github.com/login/device>, from the machine or from your phone;
 10. [`Clone-Repositories.ps1`](#scriptsclone-repositoriesps1): clones the repositories into `C:\code` over SSH (skipped if step 9 failed);
 11. [`Fix-WindowsDefender.ps1`](#windows-settings): Microsoft Defender exclusions for development (skipped when Defender is absent). It comes last because it only excludes folders that exist.
 
-The bootstrap numbers its steps 1/13 to 13/13: PowerShell 7, Windows updates, then these eleven. If winget cannot be installed, the bootstrap stops. Otherwise, a failed step does not stop the following ones: errors are listed at the end. Then sign in to a new Windows session so that GestureSign and AltSnap start.
+The bootstrap numbers its steps 1/13 to 13/13: PowerShell 7, Windows updates, then these eleven. If winget cannot be installed, the bootstrap stops. Otherwise, a failed step does not stop the following ones: errors are listed at the end. Then sign in to a new Windows session so that GestureSign, AltSnap and TMOG start.
 
 ### Variants
 
@@ -236,12 +253,13 @@ Pins web links to the taskbar, each opening in a new Firefox window. The links a
 
 ### `scripts/Register-StartupApps.ps1`
 
-Starts [GestureSign](https://github.com/TransposonY/GestureSign) and [AltSnap](https://github.com/RamonUnch/AltSnap) as administrator at sign-in, without a UAC prompt.
+Starts [GestureSign](https://github.com/TransposonY/GestureSign), [AltSnap](https://github.com/RamonUnch/AltSnap) and Task Manager TMOG as administrator at sign-in, without a UAC prompt.
 
 To do so, the script creates one scheduled task per application in the `\StartupApps\` folder of Task Scheduler. These tasks run at the current user's sign-in, with the highest privileges.
 
 - **GestureSign** is started through `pwsh -Command "& '...\GestureSign.exe'"`. The script starts the `GestureSign.exe` daemon, not the `GestureSign.ControlPanel.exe` settings window, so no GestureSign window appears at startup.
 - **AltSnap** is started directly. The script looks for `AltSnap.exe` in `%APPDATA%\AltSnap`, then in `Program Files`.
+- **Task Manager TMOG** is started directly, from `Program Files\Task Manager TMOG\Task Manager.exe` (task `TMOG`).
 
 Creating these tasks requires administrator rights: if needed, the script restarts itself as administrator.
 
@@ -323,6 +341,7 @@ Details:
 
 - By default, the drive is detected: a removable drive holding `setup.exe` and `sources\boot.wim`. This avoids relying on a drive letter, which can change from one plug-in to the next, and skips the tiny `UEFI_NTFS` partition that Rufus adds to the drive.
 - `-Drive` forces the target. A drive that does not look like Windows install media is refused, unless `-Force` is given.
+- `-Path` targets a folder instead of a drive: the content of an ISO copied to disk, as [`New-InstallerIso.ps1`](#scriptsnew-installerisops1) does.
 - The first sign-in command is recognized by its description: running the script again updates it, never duplicates it. The rest of `autounattend.xml` (tiny11 settings, for instance) is kept.
 - Before the first change, the original `autounattend.xml` is saved as `autounattend.xml.bak`; an existing backup is never overwritten. If there is no `autounattend.xml`, a minimal one is created, holding only this command.
 - `-SkipAutounattend` leaves `autounattend.xml` alone; `-SkipPowerShell` does not copy PowerShell 7.
@@ -339,6 +358,149 @@ Details:
 .\scripts\Copy-InstallerToUsb.ps1 -WhatIf
 ```
 
+### `scripts/Update-Tiny11Iso.ps1`
+
+Remakes `iso\tiny11.iso` and `iso\tiny11-install.iso` from a Windows 11 ISO of Microsoft, checks them, and replaces the previous ones only when both are good. Run it as administrator, at each new Windows 11 release:
+
+0. excludes the working folder `iso\work` from Microsoft Defender and from the VS Code file watcher (`files.watcherExclude` in `.vscode\settings.json`), until the end, even on failure: during the build it holds a mounted Windows image, hundreds of thousands of files. An exclusion already there (`C:\code` by [`Fix-WindowsDefender.ps1`](#windows-settings), for instance) is used and left alone; only what the script added is removed ([`scripts/lib/Tiny11WorkExclusion.psm1`](scripts/lib/Tiny11WorkExclusion.psm1));
+1. [`New-Tiny11Iso.ps1`](#scriptsnew-tiny11isops1): Microsoft ISO → `tiny11.iso`;
+2. [`Test-InstallIso.ps1`](#scriptstest-installisops1) `-Edition`: install media, a single image of the edition;
+3. [`New-InstallerIso.ps1`](#scriptsnew-installerisops1): `tiny11.iso` → `tiny11-install.iso`;
+4. `Test-InstallIso.ps1 -Edition -Installer`: the same, plus `install.cmd`, PowerShell 7 and the first sign-in command;
+5. replaces the previous ISOs. Until then the new ones are `tiny11.new.iso` and `tiny11-install.new.iso`: on failure they are removed, and the previous ISOs are kept;
+6. with `-WriteUsb`, [`Write-IsoToUsb.ps1`](#scriptswrite-isotousbps1) writes `tiny11-install.iso` to a USB drive.
+
+- The Microsoft ISO is the first argument, or else the newest `iso\*.iso` not named `tiny11*`.
+- `-Edition` (`Professional` by default) is the edition kept; `-OutputFolder` replaces `iso\`.
+- `-SkipTiny11` reuses the existing `tiny11.iso` and remakes only `tiny11-install.iso` (a few minutes): to refresh `install.cmd` and PowerShell 7.
+
+```powershell
+.\scripts\Update-Tiny11Iso.ps1
+.\scripts\Update-Tiny11Iso.ps1 .\iso\Win11_25H2_French_x64.iso -WriteUsb
+.\scripts\Update-Tiny11Iso.ps1 -SkipTiny11
+```
+
+### `scripts/Test-InstallIso.ps1`
+
+Checks install media made by the scripts, an ISO (mounted read-only, as administrator) or a folder or drive, and prints each check with `[+]` or `[-]`; exits with code 1 when one fails:
+
+- always: `setup.exe`, `sources\boot.wim`, the UEFI boot file, an `install.wim`/`install.esd` that dism can read;
+- `-Edition`: a single image, of that edition;
+- `-Installer`: what `New-InstallerIso.ps1` adds (`install.cmd`, the PowerShell 7 zip with its `.sha256`, the first sign-in command in `autounattend.xml`), no `autounattend.xml.bak`, and no answer file added by Rufus.
+
+`Update-Tiny11Iso.ps1` runs it on both ISOs, `Write-IsoToUsb.ps1` on the ISO and on the drive written.
+
+```powershell
+.\scripts\Test-InstallIso.ps1 .\iso\tiny11-install.iso -Edition Professional -Installer
+.\scripts\Test-InstallIso.ps1 E:\ -Installer
+```
+
+### `scripts/Get-Tiny11Tools.ps1`
+
+Downloads into `iso\` (ignored by git) the tools that make the install media:
+
+- [Rufus](https://github.com/pbatard/rufus), the latest release, checked against the SHA-256 GitHub publishes and against its Authenticode signature;
+- [`tiny11maker.ps1`](https://github.com/ntdevlabs/tiny11builder) and its `autounattend.xml`, the script version of tiny11, into `iso\tiny11maker-<commit>`. They come from a fixed commit and are checked against fixed SHA-256 hashes, since the script runs as administrator: a newer version is adopted by updating the commit and the hashes in the script, after reading its changes;
+- `oscdimg.exe` 2.56 from Microsoft's symbol server (the copy `tiny11maker.ps1` itself downloads), checked against a fixed SHA-256: it is not Authenticode-signed. The Windows ADK has a signed one ([`Initialize-HyperVHost.ps1`](#scriptsinitialize-hypervhostps1) installs it), which the scripts prefer.
+
+Older versions are removed; files already up to date are not downloaded again. The other scripts call it when a tool is missing.
+
+```powershell
+.\scripts\Get-Tiny11Tools.ps1
+.\scripts\Get-Tiny11Tools.ps1 -SkipRufus -WhatIf
+```
+
+### `scripts/New-Tiny11Iso.ps1`
+
+Makes `iso\tiny11.iso` from a Windows 11 ISO of Microsoft, by running `tiny11maker.ps1` without any prompt. Run it as administrator; it takes from 20 minutes to an hour and about 25 GB in the working folder.
+
+- The image kept is the one of `-Edition` (`Professional` by default: `Core`, `Education`...), or `-ImageIndex`; a wrong value lists the images of the ISO.
+- `tiny11maker.ps1` runs under Windows PowerShell 5.1, from a copy in a working folder (`iso\work\tiny11` by default, `-WorkPath`, without spaces): without `-SCRATCH`, it works in its own folder. What an interrupted run left in `iso\work\tiny11` (mounted image, registry hives, files) is cleaned up at the next run. Its questions (the image index, "Press Enter" at the end) are answered by a `Read-Host` function defined before it runs, which takes precedence over the cmdlet; any other question stops it.
+- Its log is kept as `iso\tiny11maker.log`. On failure, the image left mounted is discarded, the registry hives left loaded are unloaded, and the working folder is removed.
+- It makes the "tiny11" flavour: the list of removed apps is fixed in `tiny11maker.ps1`, not read from a Tiny11 Builder recipe. Windows Update and Defender are kept.
+
+```powershell
+.\scripts\New-Tiny11Iso.ps1 .\iso\Win11_French_x64.iso
+.\scripts\New-Tiny11Iso.ps1 D:\Win11.iso -Edition Core -OutputIso D:\tiny11-home.iso -Force
+```
+
+### `scripts/New-InstallerIso.ps1`
+
+Makes a copy of a Windows ISO prepared like the install USB drive: it copies the ISO's content into a working folder, runs [`Copy-InstallerToUsb.ps1`](#scriptscopy-installertousbps1) on it (`-Path`: a folder instead of a drive), then builds the new ISO with `oscdimg`, bootable in BIOS and UEFI, with the label of the original. The source ISO is not changed.
+
+- By default, `iso\tiny11.iso` becomes `iso\tiny11-install.iso`: the ISO [`Write-IsoToUsb.ps1`](#scriptswrite-isotousbps1) writes and the test VM installs. Any Windows ISO works (`<source>-install.iso`, or `-OutputIso`); `-Force` overwrites it.
+- Needs administrator rights (mounting the ISO) and `oscdimg.exe`: the Windows ADK's, or else `iso\oscdimg.exe` ([`Get-Tiny11Tools.ps1`](#scriptsget-tiny11toolsps1), called when missing).
+- The working folder is `iso\work\installer`, removed at the end, unless `-WorkPath` is given: it is then kept, and the next run copies only what changed and does not download PowerShell 7 again.
+- `-Architecture`, `-SkipPowerShell` and `-SkipAutounattend` are passed to `Copy-InstallerToUsb.ps1`.
+
+```powershell
+.\scripts\New-InstallerIso.ps1
+.\scripts\New-InstallerIso.ps1 D:\iso\Win11.iso -OutputIso D:\iso\Win11-serardlab.iso -Force
+```
+
+### `scripts/Write-IsoToUsb.ps1`
+
+Writes `iso\tiny11-install.iso` to a USB drive with Rufus, then checks the drive. Rufus has no command line to write a drive: the script prepares it, starts it with the ISO selected, and waits for it to close.
+
+1. Checks the ISO with `Test-InstallIso.ps1 -Installer` (warns when a check fails), and that a USB disk is plugged in (lists them).
+2. Runs Rufus in portable mode, with a `rufus.ini` beside it: the options of the "Windows User Experience" dialog are all unchecked (the answer file of the ISO already does what they do, and the one Rufus would add in `sources\$OEM$` could take precedence over it), and the update check is disabled (no prompt at first start). `-KeepRufusOptions` leaves `rufus.ini` alone.
+3. In Rufus: choose the drive under *Device*, click *START*, *OK* in "Windows User Experience" with every option unchecked, *OK* to erase the drive, wait for *READY*, close Rufus.
+4. Checks the drive with `Test-InstallIso.ps1 -Installer`: `install.cmd`, the PowerShell 7 zip, the first sign-in command, and no answer file added by Rufus.
+
+```powershell
+.\scripts\Write-IsoToUsb.ps1
+.\scripts\Write-IsoToUsb.ps1 -IsoPath D:\iso\Win11-install.iso -FileSystem NTFS
+```
+
+### `scripts/Initialize-HyperVHost.ps1`
+
+Prepares the machine, once, to build the Packer test VMs of [`test/packer`](#test-vm-a-pc-from-scratch) with Hyper-V; it also installs the signed `oscdimg.exe` of the Windows ADK, which [`New-InstallerIso.ps1`](#scriptsnew-installerisops1) prefers. Run it as administrator:
+
+1. checks that Hyper-V can run (hardware virtualization enabled, an edition with Hyper-V: not Home);
+2. enables Hyper-V (WSL2 keeps working; VirtualBox then runs on top of Hyper-V, more slowly);
+3. adds the user to Hyper-V Administrators, so that `packer build` runs without elevation (from the next sign-in);
+4. installs Packer with winget when missing, then the plugins of the templates under `test\packer` (`packer init`), and Vagrant;
+5. finds `oscdimg.exe`, or installs the Deployment Tools of the Windows ADK with winget;
+6. checks the `Default Switch` virtual switch.
+
+Each step skips what is already done. When Hyper-V has just been enabled, restart (or use `-Restart`), then run it again.
+
+```powershell
+.\scripts\Initialize-HyperVHost.ps1
+.\scripts\Initialize-HyperVHost.ps1 -Restart
+.\scripts\Initialize-HyperVHost.ps1 -WhatIf
+```
+
+### `scripts/Invoke-VmTest.ps1`
+
+The entry point of the [test VM](#test-vm-a-pc-from-scratch): tests the whole chain in Hyper-V VMs, from the Windows 11 ISO of Microsoft to a machine set up and checked, with Packer and Vagrant (not to be confused with the Pester tests, `test\*.Tests.ps1`, which it runs among other things). Run it as administrator, after [`Initialize-HyperVHost.ps1`](#scriptsinitialize-hypervhostps1), with the ISO of Microsoft in `iso\` (`Windows11_*.iso`):
+
+1. [`Update-Tiny11Iso.ps1`](#scriptsupdate-tiny11isops1) on the latest `iso\Windows11_*.iso` (by the build number of its name: `..._26300_9457.iso`): `iso\tiny11.iso` with `tiny11maker.ps1`, then `iso\tiny11-install.iso`, the same with `install.cmd`, PowerShell 7 and the first sign-in command that runs `install.cmd` at the end of OOBE; both checked;
+2. the test ISO, with `test\packer\windows11\New-Tiny11TestIso.ps1`: what a person answers during Windows Setup, and WinRM for Packer; only when it is older than `iso\tiny11-install.iso`;
+3. removes the Packer VM the previous build kept in Hyper-V, with its disks;
+4. `packer init`, then `packer build`: the VM installs tiny11, runs `install.cmd` and the whole bootstrap (hours: Windows updates, Visual Studio...; enter the GitHub CLI code in the VM console at step 11), then becomes a new Vagrant box. The previous box is kept until the build works;
+5. destroys the Vagrant copies of the previous box and adds the new box (`vagrant box add --force`);
+6. `vagrant up --provision`: a disposable copy of the box gets the working copy of the repository, checks that everything is installed ([`Test-Installation.ps1`](test/packer/windows11/provision/Test-Installation.ps1): the winget packages of `Install-WingetApps.ps1`, the VS Code extensions of `data\`, Git, the GitHub CLI signed in, the repositories of `Clone-Repositories.ps1`), then runs `test\Invoke-Tests.ps1 -Include System` (`-TestTags` for other tags);
+7. destroys the copy when all passes (`-KeepVm` keeps it); otherwise keeps it, to look at it, and exits with 1.
+
+```powershell
+# Everything: from the Windows 11 ISO to the checks (hours)
+.\scripts\Invoke-VmTest.ps1
+.\scripts\Invoke-VmTest.ps1 -SourceIso D:\Win11_25H2_French_x64.iso -Edition Professional
+
+# With the current iso\tiny11-install.iso
+.\scripts\Invoke-VmTest.ps1 -SkipIso
+
+# The checks and tests only, in a copy of the current box (minutes): after a change of the scripts
+.\scripts\Invoke-VmTest.ps1 -SkipBuild
+.\scripts\Invoke-VmTest.ps1 -SkipBuild -TestTags System, Network -KeepVm
+
+# The box only; keeps the VM on error, to look at it
+.\scripts\Invoke-VmTest.ps1 -SkipTests -OnError abort
+```
+
+`-Headless` runs the build without the VM console.
+
 ## Tests
 
 Pester tests, in [`test/`](test/). Run them under PowerShell 7.7 or later, with Pester 6.3.0 or later (installed for the current user if missing; the GitHub workflows use the latest one):
@@ -352,6 +514,9 @@ Pester tests, in [`test/`](test/). Run them under PowerShell 7.7 or later, with 
 
 # One file
 .\test\Invoke-Tests.ps1 -Path .\test\bootstrap.Tests.ps1
+
+# Update-Tiny11Iso.ps1 for real, from a Windows 11 ISO of Microsoft (administrator console)
+.\test\Invoke-Tests.ps1 -Tag Iso
 ```
 
 The scripts are run in a new process under both Windows PowerShell 5.1 and PowerShell 7 wherever they claim to work with both. What would change the machine is replaced: `winget`, Defender and `powercfg` are mocked, Git remotes are local repositories in a test folder (`url.<base>.insteadOf`), the Git configuration goes to a test file (`GIT_CONFIG_GLOBAL`), and the USB drive is a test folder mounted with `subst`. `install.cmd` is not run as a whole: its PowerShell 7 extraction routine is run on its own.
@@ -361,8 +526,18 @@ Tagged tests run on GitHub Actions only (`.github/workflows/tests.yml`, on pull 
 | Tag | What it does |
 | --- | --- |
 | `Network` | Downloads and installs PowerShell 7 for real, into a test folder. |
-| `System` | Applies the Windows settings for real (long paths, power plan, Defender exclusions, startup tasks, machine `PATH`). |
+| `System` | Applies the Windows settings for real (long paths, power plan, Defender exclusions, startup tasks, machine `PATH`). Also runs in the [Vagrant copy of the test VM](test/packer/windows11/README.md#vagrant-the-tests-that-change-the-machine): `vagrant up` sends the working copy there and runs them. |
 | `GitHub` | Runs `Initialize-GitHub.ps1` against the GitHub account: creates an SSH key, adds it to the account, checks SSH access, clones over SSH, then deletes the key from the account. Needs the `GH_TOKEN` repository secret: a classic token with the `admin:public_key` scope, or a fine-grained token with the "Git SSH keys" account permission (read and write). Without the secret, these tests are skipped. |
+
+One tag runs on this machine only, never on GitHub Actions:
+
+| Tag | What it does |
+| --- | --- |
+| `Iso` | [`Update-Tiny11Iso.Tests.ps1`](test/Update-Tiny11Iso.Tests.ps1): runs [`Update-Tiny11Iso.ps1`](#scriptsupdate-tiny11isops1) for real, checks that both ISOs pass [`Test-InstallIso.ps1`](#scriptstest-installisops1), that `tiny11maker.ps1` got no unexpected prompt, and that nothing is left behind (mounted image, registry hives, working folder). Without the tag, the same file tests `Update-Tiny11Iso.ps1` in a few seconds, with fake scripts in place of the ones it runs. The Windows 11 ISO of Microsoft is `TINY11_SOURCE_ISO`, or else the newest `iso\*.iso` not named `tiny11*`. Needs administrator rights, about 40 GB free, and from 20 minutes to an hour; skipped without the ISO or the rights. The ISOs are made in a test folder, removed afterwards. |
+
+### Test VM: a PC from scratch
+
+[`test/packer/windows11`](test/packer/windows11/README.md) installs `iso\tiny11-install.iso`, the ISO the [scripts](#preparation-the-usb-drive) make for the USB drive, in a Hyper-V VM with Packer, then waits for `install.cmd` and the whole bootstrap to finish, and makes a Vagrant box of the result. Its [`Vagrantfile`](test/packer/windows11/Vagrantfile) starts disposable copies of that box to run the `System` tests on the current files. [`scripts/Initialize-HyperVHost.ps1`](#scriptsinitialize-hypervhostps1) prepares the host (Hyper-V, Packer, Vagrant, `oscdimg`); [`scripts/Invoke-VmTest.ps1`](#scriptsinvoke-vmtestps1) runs it all.
 
 ### Mutation testing
 

@@ -180,6 +180,51 @@ Describe 'Copy-InstallerToUsb.ps1 under <HostName>' -ForEach $hosts {
         $result.ExitCode | Should -Be 1
         $result.Text | Should -Match 'Invalid drive'
     }
+
+    # -Path: the content of an ISO copied to a folder (New-InstallerIso.ps1)
+    It 'works on a folder with -Path, the same way as on a drive' {
+        [IO.File]::WriteAllText((Join-Path $media 'autounattend.xml'), $existingXml)
+
+        $result = Invoke-RepositoryScript -Exe $Exe -Path 'scripts\Copy-InstallerToUsb.ps1' `
+            -Arguments "-Path $(ConvertTo-PSLiteral $media) -SkipPowerShell"
+
+        $result.ExitCode | Should -Be 0 -Because $result.Text
+        Get-TestFileHash (Join-Path $media 'install.cmd') | Should -Be (Get-TestFileHash (Join-Path $repo 'install.cmd'))
+        [IO.File]::ReadAllText((Join-Path $media 'autounattend.xml.bak')) | Should -BeExactly $existingXml
+        (Get-OurCommand)[0].Order | Should -Be '3'
+    }
+
+    It 'refuses a folder that is not Windows install media, unless -Force' {
+        Reset-Media -NotWindowsMedia
+        $arguments = "-Path $(ConvertTo-PSLiteral $media) -SkipPowerShell"
+
+        $refused = Invoke-RepositoryScript -Exe $Exe -Path 'scripts\Copy-InstallerToUsb.ps1' -Arguments $arguments
+        $refused.ExitCode | Should -Be 1
+        $refused.Text | Should -Match 'does not look like Windows install media'
+        Join-Path $media 'install.cmd' | Should -Not -Exist
+
+        $forced = Invoke-RepositoryScript -Exe $Exe -Path 'scripts\Copy-InstallerToUsb.ps1' -Arguments "$arguments -Force"
+        $forced.ExitCode | Should -Be 0 -Because $forced.Text
+        Join-Path $media 'install.cmd' | Should -Exist
+    }
+
+    It 'refuses a folder that does not exist' {
+        $missing = Join-Path $TestDrive 'missing'
+        $result = Invoke-RepositoryScript -Exe $Exe -Path 'scripts\Copy-InstallerToUsb.ps1' `
+            -Arguments "-Path $(ConvertTo-PSLiteral $missing) -SkipPowerShell"
+
+        $result.ExitCode | Should -Be 1
+        $result.Text | Should -Match 'Folder not found'
+        $missing | Should -Not -Exist
+    }
+
+    It 'refuses -Path and -Drive together' {
+        $result = Invoke-RepositoryScript -Exe $Exe -Path 'scripts\Copy-InstallerToUsb.ps1' `
+            -Arguments "-Drive $drive -Path $(ConvertTo-PSLiteral $media) -SkipPowerShell"
+
+        $result.ExitCode | Should -Be 1
+        Join-Path $media 'install.cmd' | Should -Not -Exist
+    }
 }
 
 Describe 'Copy-InstallerToUsb.ps1, PowerShell 7 zip' -Tag 'Network' -Skip:(Test-MutationRun) {
