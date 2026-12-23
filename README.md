@@ -1,12 +1,39 @@
-# SErardLab.PoSh
 
 <!-- markdownlint-disable MD033 -->
+
+<picture>
+  <source
+    media="(prefers-color-scheme: dark)"
+    srcset="./icons/SErardLab.PoSh-banner-dark.webp">
+  <img
+    src="./icons/SErardLab.PoSh-banner-light.webp"
+    width="100%"
+    alt="SErardLab.PoSh — Hardware changes. Your setup lives on.">
+</picture>
+
+## Windows Workstation-as-Code
+
+Your hardware is replaceable.
+Your development environment is a version-controlled asset.
+
+SErardLab.PoSh automates the provisioning of Windows development
+workstations, from installation media preparation to a fully
+configured development environment.
+
+Built for developer productivity, reproducibility,
+disaster recovery and business continuity.
+
 <p align="center">
-  <img src="serard.png" width="150" alt="SErardLab.PoSh"/>
+  Windows Workstation-as-Code.<br>
+  Version your development environment.
+  Rebuild it on a new machine.
 </p>
 <!-- markdownlint-enable MD033 -->
 
-PowerShell scripts to set up a Windows machine.
+> From bare metal to a development-ready Windows workstation.  
+> SErardLab.PoSh automates the provisioning of Windows development workstations, from installation media preparation to developer tools, operating system configuration and source code repositories.  
+> It applies software engineering practices to workstation provisioning, including version control, automated testing, disposable test environments and mutation testing.  
+> Originally built to reproduce my own development environment, this project explores how workstation setup can become a repeatable, testable and maintainable engineering process.
 
 >> From bare metal to a development-ready Windows workstation.  
 >> SErardLab.PoSh automates the provisioning of Windows development workstations, from installation media preparation to developer tools, operating system configuration and source code repositories.  
@@ -655,3 +682,12 @@ From a workstation, `Invoke-Mutations.ps1` runs nothing locally: it starts that 
 - The repository uses SHA-256 as its Git hash algorithm.
 - Branches: `main` is the default branch and the only long-lived one. Each change is made on its own branch, named with a `feature/`, `chore/` or `fix/` prefix (`feature/taskbar-links`, `fix/clone-branch`...), and reaches `main` through a pull request, squash-merged; GitHub then deletes the branch. The tests run on pull requests to `main`, and to a `feature/`, `chore/` or `fix/` branch when one pull request is based on another. The setup (`install.cmd`, the `irm` one-liner, the scripts the bootstrap downloads) always comes from `main`.
 - Line endings: LF everywhere, enforced by [`.gitattributes`](.gitattributes), except for `.bat` and `.cmd` files, which are stored as CRLF without conversion (`cmd.exe` misreads LF line endings).
+
+<!-- markdownlint-disable MD033 -->
+<p align="center">
+    <h3 align="center">A Workstation-as-code developed by Stéphane Erard</h3>
+</p>
+<p align="center">    <picture>
+        <img src="icons/serard.png" width="150" alt="SErardLab.PoSh"/>
+    </picture></p>
+<!-- markdownlint-enable MD033 -->
