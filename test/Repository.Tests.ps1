@@ -1,7 +1,7 @@
 BeforeDiscovery {
     $root = Split-Path -Parent $PSScriptRoot
     $scriptFiles = @(Get-ChildItem -LiteralPath $root -Recurse -File -Include *.ps1, *.psm1 |
-        Where-Object { $_.FullName -notmatch '\\\.git\\' } |
+        Where-Object { $_.FullName -notmatch '\\(\.git|iso|test\\packer\\windows11\\(work|iso|output|box|logs|\.vagrant))\\' } |
         ForEach-Object { @{ Name = $_.FullName.Substring($root.Length + 1); FullName = $_.FullName } })
     $setupScripts = @(Get-ChildItem -LiteralPath (Join-Path $root 'scripts') -Filter *.ps1 |
         ForEach-Object { @{ Name = $_.Name } })
@@ -21,7 +21,7 @@ Describe 'PowerShell files' {
 
     It 'every file parses without errors in Windows PowerShell 5.1' {
         $files = (Get-ChildItem -LiteralPath $root -Recurse -File -Include *.ps1, *.psm1 |
-            Where-Object { $_.FullName -notmatch '\\\.git\\' } |
+            Where-Object { $_.FullName -notmatch '\\(\.git|iso|test\\packer\\windows11\\(work|iso|output|box|logs|\.vagrant))\\' } |
             ForEach-Object { ConvertTo-PSLiteral $_.FullName }) -join ', '
         $files | Should -Not -BeNullOrEmpty
         $result = Invoke-TestProcess -Exe (Get-WindowsPowerShellPath) -Command @"
@@ -55,7 +55,7 @@ Describe 'Line endings' {
 
     It 'text files other than .cmd use LF only' {
         $withCr = Get-ChildItem -LiteralPath $root -Recurse -File -Include *.ps1, *.psm1, *.md, *.yml, *.vsconfig, *.txt, *.json, .gitattributes, .gitignore |
-            Where-Object { $_.FullName -notmatch '\\(\.git|test\\results)\\' -and [IO.File]::ReadAllText($_.FullName).Contains("`r") } |
+            Where-Object { $_.FullName -notmatch '\\(\.git|test\\results|iso|test\\packer\\windows11\\(work|iso|output|box|logs|\.vagrant))\\' -and [IO.File]::ReadAllText($_.FullName).Contains("`r") } |
             ForEach-Object { $_.Name }
         $withCr | Should -BeNullOrEmpty
     }

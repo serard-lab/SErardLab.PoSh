@@ -71,7 +71,7 @@ $packages = [ordered]@{
     'RedHat.Podman-Desktop'                  = '1.31.0'
     'Hashicorp.Packer'                       = '1.16.3'
     'Hashicorp.Vagrant'                      = '2.4.9'
-
+    'Rufus.Rufus'                            = '4.16'
     # --- Languages, SDKs and build ---------------------------------------------------
     'Microsoft.DotNet.SDK.10'                = '10.0.405'
     'Microsoft.DotNet.SDK.11'                = '11.0.101'

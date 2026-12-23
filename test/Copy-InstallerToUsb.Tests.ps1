@@ -112,6 +112,65 @@ Describe 'Copy-InstallerToUsb.ps1 under <HostName>' -ForEach $hosts {
         $text | Should -Match '<HideEULAPage>true</HideEULAPage>'
     }
 
+    It 'moves the component tiny11maker leaves outside any settings pass into the specialize pass' {
+        # tiny11maker's autounattend.xml, abridged
+        [IO.File]::WriteAllText($unattend, @'
+<?xml version="1.0" encoding="utf-8"?>
+<unattend xmlns="urn:schemas-microsoft-com:unattend">
+    <settings pass="oobeSystem">
+        <component name="Microsoft-Windows-Shell-Setup" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
+            <OOBE><HideOnlineAccountScreens>true</HideOnlineAccountScreens></OOBE>
+        </component>
+    </settings>
+    <component name="Microsoft-Windows-Shell-Setup" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
+        <ConfigureChatAutoInstall>false</ConfigureChatAutoInstall>
+    </component>
+    <settings pass="windowsPE">
+        <component name="Microsoft-Windows-Setup" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS" />
+    </settings>
+</unattend>
+'@)
+        $result = Invoke-Copy
+        $result.ExitCode | Should -Be 0 -Because $result.Text
+        $result.Text | Should -Match 'moved into the specialize pass'
+        @(Select-Xml -LiteralPath $unattend -XPath '/u:unattend/u:component' -Namespace $ns).Count | Should -Be 0
+        $moved = @(Select-Xml -LiteralPath $unattend -Namespace $ns `
+            -XPath "/u:unattend/u:settings[@pass='specialize']/u:component[@name='Microsoft-Windows-Shell-Setup']/u:ConfigureChatAutoInstall")
+        $moved.Count | Should -Be 1
+        $moved[0].Node.InnerText | Should -Be 'false'
+        @(Select-Xml -LiteralPath $unattend -XPath "/u:unattend/u:settings[@pass='windowsPE']/u:component" -Namespace $ns).Count | Should -Be 1
+        @(Get-OurCommand).Count | Should -Be 1
+
+        # Run again: nothing left to move
+        $again = Invoke-Copy
+        $again.Text | Should -Not -Match 'moved into the specialize pass'
+        $again.Text | Should -Match 'already up to date'
+    }
+
+    It 'merges the stray component into a specialize component of the same name' {
+        [IO.File]::WriteAllText($unattend, @'
+<?xml version="1.0" encoding="utf-8"?>
+<unattend xmlns="urn:schemas-microsoft-com:unattend">
+    <component name="Microsoft-Windows-Shell-Setup" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
+        <ConfigureChatAutoInstall>false</ConfigureChatAutoInstall>
+        <ComputerName>FROM-STRAY</ComputerName>
+    </component>
+    <settings pass="specialize">
+        <component name="Microsoft-Windows-Shell-Setup" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
+            <ComputerName>KEPT</ComputerName>
+        </component>
+    </settings>
+</unattend>
+'@)
+        $result = Invoke-Copy
+        $result.ExitCode | Should -Be 0 -Because $result.Text
+        $shell = @(Select-Xml -LiteralPath $unattend -Namespace $ns `
+            -XPath "/u:unattend/u:settings[@pass='specialize']/u:component[@name='Microsoft-Windows-Shell-Setup']")
+        $shell.Count | Should -Be 1
+        $shell[0].Node.ComputerName | Should -Be 'KEPT'
+        $shell[0].Node.ConfigureChatAutoInstall | Should -Be 'false'
+    }
+
     It 'writes UTF-8 without BOM, with CRLF line endings' {
         Invoke-Copy | Out-Null
 
@@ -179,6 +238,51 @@ Describe 'Copy-InstallerToUsb.ps1 under <HostName>' -ForEach $hosts {
 
         $result.ExitCode | Should -Be 1
         $result.Text | Should -Match 'Invalid drive'
+    }
+
+    # -Path: the content of an ISO copied to a folder (New-InstallerIso.ps1)
+    It 'works on a folder with -Path, the same way as on a drive' {
+        [IO.File]::WriteAllText((Join-Path $media 'autounattend.xml'), $existingXml)
+
+        $result = Invoke-RepositoryScript -Exe $Exe -Path 'scripts\Copy-InstallerToUsb.ps1' `
+            -Arguments "-Path $(ConvertTo-PSLiteral $media) -SkipPowerShell"
+
+        $result.ExitCode | Should -Be 0 -Because $result.Text
+        Get-TestFileHash (Join-Path $media 'install.cmd') | Should -Be (Get-TestFileHash (Join-Path $repo 'install.cmd'))
+        [IO.File]::ReadAllText((Join-Path $media 'autounattend.xml.bak')) | Should -BeExactly $existingXml
+        (Get-OurCommand)[0].Order | Should -Be '3'
+    }
+
+    It 'refuses a folder that is not Windows install media, unless -Force' {
+        Reset-Media -NotWindowsMedia
+        $arguments = "-Path $(ConvertTo-PSLiteral $media) -SkipPowerShell"
+
+        $refused = Invoke-RepositoryScript -Exe $Exe -Path 'scripts\Copy-InstallerToUsb.ps1' -Arguments $arguments
+        $refused.ExitCode | Should -Be 1
+        $refused.Text | Should -Match 'does not look like Windows install media'
+        Join-Path $media 'install.cmd' | Should -Not -Exist
+
+        $forced = Invoke-RepositoryScript -Exe $Exe -Path 'scripts\Copy-InstallerToUsb.ps1' -Arguments "$arguments -Force"
+        $forced.ExitCode | Should -Be 0 -Because $forced.Text
+        Join-Path $media 'install.cmd' | Should -Exist
+    }
+
+    It 'refuses a folder that does not exist' {
+        $missing = Join-Path $TestDrive 'missing'
+        $result = Invoke-RepositoryScript -Exe $Exe -Path 'scripts\Copy-InstallerToUsb.ps1' `
+            -Arguments "-Path $(ConvertTo-PSLiteral $missing) -SkipPowerShell"
+
+        $result.ExitCode | Should -Be 1
+        $result.Text | Should -Match 'Folder not found'
+        $missing | Should -Not -Exist
+    }
+
+    It 'refuses -Path and -Drive together' {
+        $result = Invoke-RepositoryScript -Exe $Exe -Path 'scripts\Copy-InstallerToUsb.ps1' `
+            -Arguments "-Drive $drive -Path $(ConvertTo-PSLiteral $media) -SkipPowerShell"
+
+        $result.ExitCode | Should -Be 1
+        Join-Path $media 'install.cmd' | Should -Not -Exist
     }
 }
 

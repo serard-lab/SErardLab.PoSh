@@ -31,6 +31,7 @@ Describe 'Register-StartupApps.ps1 -WhatIf under <HostName>' -ForEach $hosts {
             (Join-Path $env:ProgramFiles 'AltSnap\AltSnap.exe')
             (Join-Path ${env:ProgramFiles(x86)} 'AltSnap\AltSnap.exe')
         ) | Where-Object { Test-Path -LiteralPath $_ }
+        $realTmog = Join-Path $env:ProgramFiles 'Task Manager TMOG\Task Manager.exe'
     }
 
     It 'plans a task per application found: AltSnap from APPDATA first, GestureSign through pwsh' {
@@ -52,6 +53,13 @@ Describe 'Register-StartupApps.ps1 -WhatIf under <HostName>' -ForEach $hosts {
         else {
             $text | Should -Match 'GestureSign not found'
         }
+        if (Test-Path -LiteralPath $realTmog) {
+            $text | Should -Match ([regex]::Escape("sign-in: $realTmog"))
+            $text | Should -Match ([regex]::Escape('\StartupApps\TMOG'))
+        }
+        else {
+            $text | Should -Match 'TMOG not found'
+        }
         $text | Should -Not -Match '\[\+\]' -Because '-WhatIf changes nothing'
     }
 
@@ -72,13 +80,15 @@ Describe 'Register-StartupApps.ps1 on a disposable machine' -Tag 'System' -Skip:
         $altSnap = Join-Path $env:ProgramFiles 'AltSnap\AltSnap.exe'
         New-FakeExe $gestureSign
         New-FakeExe $altSnap
+        $tmog = Join-Path $env:ProgramFiles 'Task Manager TMOG\Task Manager.exe'
+        New-FakeExe $tmog
         $environment = @{ Path = "$PSHOME;$env:Path" }
     }
     AfterAll {
-        Remove-Item -LiteralPath (Split-Path -Parent $gestureSign), (Split-Path -Parent $altSnap) -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath (Split-Path -Parent $gestureSign), (Split-Path -Parent $altSnap), (Split-Path -Parent $tmog) -Recurse -Force -ErrorAction SilentlyContinue
     }
 
-    It 'registers both tasks, elevated, at sign-in' {
+    It 'registers the tasks, elevated, at sign-in' {
         $result = Invoke-RepositoryScript -Path 'scripts\Register-StartupApps.ps1' -Environment $environment
         $result.ExitCode | Should -Be 0 -Because $result.Text
 
@@ -90,9 +100,13 @@ Describe 'Register-StartupApps.ps1 on a disposable machine' -Tag 'System' -Skip:
 
         $snap = Get-ScheduledTask -TaskPath '\StartupApps\' -TaskName 'AltSnap'
         $snap.Actions[0].Execute | Should -Be $altSnap
+
+        $tmogTask = Get-ScheduledTask -TaskPath '\StartupApps\' -TaskName 'TMOG'
+        $tmogTask.Principal.RunLevel | Should -Be 'Highest'
+        $tmogTask.Actions[0].Execute | Should -Be $tmog
     }
 
-    It 'removes both tasks with -Remove' {
+    It 'removes the tasks with -Remove' {
         $result = Invoke-RepositoryScript -Path 'scripts\Register-StartupApps.ps1' -Arguments '-Remove' -Environment $environment
         $result.ExitCode | Should -Be 0 -Because $result.Text
 

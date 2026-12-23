@@ -9,9 +9,13 @@
 
       Network  downloads PowerShell 7 from GitHub (about 110 MB, twice);
       System   changes Windows settings (registry, power plan, Defender, scheduled
-               tasks): run only on a GitHub Actions runner, skipped elsewhere;
+               tasks): run only on a GitHub Actions runner or in the Vagrant test
+               VM (test\packer\windows11\Vagrantfile), skipped elsewhere;
       GitHub   adds an SSH key to the GitHub account and clones over SSH: GitHub Actions
                runner only, with a token in GH_TOKEN.
+      Iso      runs Update-Tiny11Iso.ps1 for real, from a Windows 11 ISO of Microsoft
+               (Update-Tiny11Iso.Tests.ps1): this machine only, as administrator, from
+               20 minutes to an hour.
 
     Installs Pester for the current user if it is missing.
 
@@ -27,12 +31,13 @@
 .EXAMPLE
     .\test\Invoke-Tests.ps1
     .\test\Invoke-Tests.ps1 -Include Network
+    .\test\Invoke-Tests.ps1 -Tag Iso
     .\test\Invoke-Tests.ps1 -Path .\test\bootstrap.Tests.ps1
 #>
 [CmdletBinding()]
 param(
     [string[]]$Tag,
-    [ValidateSet('Network', 'System', 'GitHub')]
+    [ValidateSet('Network', 'System', 'GitHub', 'Iso')]
     [string[]]$Include,
     [string[]]$Path = $PSScriptRoot,
     [switch]$CI
@@ -49,7 +54,7 @@ $config.Run.Path = $Path
 $config.Run.PassThru = $true
 $config.Output.Verbosity = 'Detailed'
 if ($Tag) { $config.Filter.Tag = $Tag }
-$config.Filter.ExcludeTag = @('Network', 'System', 'GitHub' | Where-Object { $Include -notcontains $_ -and $Tag -notcontains $_ })
+$config.Filter.ExcludeTag = @('Network', 'System', 'GitHub', 'Iso' | Where-Object { $Include -notcontains $_ -and $Tag -notcontains $_ })
 
 if ($CI) {
     $results = Join-Path $PSScriptRoot 'results'

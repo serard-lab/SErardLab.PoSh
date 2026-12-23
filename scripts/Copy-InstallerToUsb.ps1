@@ -28,13 +28,20 @@
     second, tiny partition (UEFI_NTFS) that must not be used: detection avoids both.
     A -Drive that does not look like Windows install media is refused, unless -Force.
 
+    -Path targets a folder instead of a drive: the content of a Windows ISO copied to
+    disk, which New-InstallerIso.ps1 then turns back into an ISO.
+
     Works with Windows PowerShell 5.1 and PowerShell 7.
 
 .PARAMETER Drive
     Target drive, for example D: (detected automatically by default).
 
+.PARAMETER Path
+    Target folder, instead of a drive: the files of Windows install media, for example
+    an ISO copied to disk. Not detected: it must be given.
+
 .PARAMETER Force
-    Uses the drive even if it does not look like Windows install media.
+    Uses the drive or folder even if it does not look like Windows install media.
 
 .PARAMETER SkipAutounattend
     Leaves autounattend.xml alone.
@@ -49,11 +56,15 @@
 .EXAMPLE
     .\Copy-InstallerToUsb.ps1
     .\Copy-InstallerToUsb.ps1 -Drive D:
+    .\Copy-InstallerToUsb.ps1 -Path C:\iso\tiny11
     .\Copy-InstallerToUsb.ps1 -WhatIf
 #>
-[CmdletBinding(SupportsShouldProcess)]
+[CmdletBinding(SupportsShouldProcess, DefaultParameterSetName = 'Drive')]
 param(
+    [Parameter(ParameterSetName = 'Drive')]
     [string]$Drive,
+    [Parameter(ParameterSetName = 'Path', Mandatory)]
+    [string]$Path,
     [switch]$Force,
     [switch]$SkipAutounattend,
     [switch]$SkipPowerShell,
@@ -113,8 +124,13 @@ function Add-Element($Parent, [string]$Name, [switch]$First) {
 $source = Join-Path (Split-Path -Parent $PSScriptRoot) 'install.cmd'
 if (-not (Test-Path -LiteralPath $source)) { throw "install.cmd not found: $source" }
 
-# --- Target drive -------------------------------------------------------------------
-if (-not $Drive) {
+# --- Target drive or folder ---------------------------------------------------------
+if ($PSCmdlet.ParameterSetName -eq 'Path') {
+    if (-not (Test-Path -LiteralPath $Path -PathType Container)) { throw "Folder not found: $Path" }
+    $root = (Resolve-Path -LiteralPath $Path).ProviderPath.TrimEnd('\') + '\'
+    $targetName = $root
+}
+elseif (-not $Drive) {
     # Explicit import: autoloading Storage under -WhatIf prints one line per alias in 5.1
     $savedWhatIf = $WhatIfPreference
     $WhatIfPreference = $false
@@ -136,16 +152,19 @@ if (-not $Drive) {
     Write-Host "Windows install drive found: $Drive"
 }
 
-$Drive = $Drive.TrimEnd('\')
-if ($Drive -notmatch '^[A-Za-z]:$') { throw "Invalid drive: '$Drive'. Expected a letter followed by a colon, for example D:." }
-$root = "$Drive\"
-if (-not (Test-Path -LiteralPath $root)) { throw "Drive $Drive not found." }
+if ($PSCmdlet.ParameterSetName -eq 'Drive') {
+    $Drive = $Drive.TrimEnd('\')
+    if ($Drive -notmatch '^[A-Za-z]:$') { throw "Invalid drive: '$Drive'. Expected a letter followed by a colon, for example D:." }
+    $root = "$Drive\"
+    if (-not (Test-Path -LiteralPath $root)) { throw "Drive $Drive not found." }
+    $targetName = $Drive
+}
 
 if (-not (Test-WindowsMedia $root)) {
     if (-not $Force) {
-        throw "$Drive does not look like Windows install media (no setup.exe or sources\boot.wim). Use -Force to use it anyway."
+        throw "$targetName does not look like Windows install media (no setup.exe or sources\boot.wim). Use -Force to use it anyway."
     }
-    Write-Warning "$Drive does not look like Windows install media: using it anyway (-Force)."
+    Write-Warning "$targetName does not look like Windows install media: using it anyway (-Force)."
 }
 
 # --- 1. install.cmd -----------------------------------------------------------------
@@ -198,7 +217,7 @@ if (-not $SkipPowerShell) {
                 if (-not (Test-Path -LiteralPath $folder)) { New-Item -ItemType Directory -Path $folder | Out-Null }
                 # Copied under a temporary name first: an interrupted copy never looks complete
                 Copy-Item -LiteralPath $temp -Destination "$zip.partial" -Force
-                if ((Get-Sha256 "$zip.partial") -ne $expected) { throw "Checksum mismatch after copying $name to $Drive." }
+                if ((Get-Sha256 "$zip.partial") -ne $expected) { throw "Checksum mismatch after copying $name to $targetName." }
                 Move-Item -LiteralPath "$zip.partial" -Destination $zip -Force
                 [IO.File]::WriteAllText($sumFile, $expected, (New-Object Text.ASCIIEncoding))
                 Write-Host "[+] Copied PowerShell $tag to $zip"
@@ -233,6 +252,36 @@ if (Test-Path -LiteralPath $unattendPath) {
 }
 else {
     $doc.LoadXml("<?xml version=`"1.0`" encoding=`"utf-8`"?><unattend xmlns=`"$unattendNs`" />")
+}
+
+# tiny11maker's answer file has a <component> right under <unattend>, outside any
+# <settings pass>, which the answer file schema does not allow. Its setting
+# (ConfigureChatAutoInstall of Microsoft-Windows-Shell-Setup) belongs to the specialize
+# pass: the component goes there, merged with one of the same name.
+$stray = @(Get-ChildElement $doc.DocumentElement 'component')
+if ($stray.Count -gt 0) {
+    $specialize = Get-ChildElement $doc.DocumentElement 'settings' |
+        Where-Object { $_.GetAttribute('pass') -eq 'specialize' } | Select-Object -First 1
+    if (-not $specialize) {
+        $specialize = Add-Element $doc.DocumentElement 'settings'
+        $specialize.SetAttribute('pass', 'specialize')
+    }
+    foreach ($component in $stray) {
+        [void]$doc.DocumentElement.RemoveChild($component)
+        $name = $component.GetAttribute('name')
+        $same = Get-ChildElement $specialize 'component' |
+            Where-Object { $_.GetAttribute('name') -eq $name } | Select-Object -First 1
+        if (-not $same) {
+            [void]$specialize.AppendChild($component)
+        }
+        else {
+            # Its settings, unless the specialize component already has them
+            foreach ($child in @($component.ChildNodes | Where-Object { $_.NodeType -eq 'Element' })) {
+                if (-not (Get-ChildElement $same $child.LocalName)) { [void]$same.AppendChild($child) }
+            }
+        }
+        Write-Host "[+] <component name=`"$name`"> was outside any <settings pass>: moved into the specialize pass."
+    }
 }
 
 # <settings pass="oobeSystem">

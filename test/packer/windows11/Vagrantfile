@@ -1,0 +1,67 @@
+# Disposable copies of the VM that Packer set up (windows11.pkr.hcl): tiny11 installed
+# by install.cmd and the whole bootstrap. Each copy is a linked clone of the box: it
+# starts in a few minutes, and "vagrant destroy" throws it away.
+#
+# "vagrant up" (or "vagrant provision" on a running copy) sends the working copy of the
+# repository and runs the tests, the System ones included: they change Windows settings,
+# which only a disposable machine allows.
+#
+#   packer build .                      makes box\tiny11-serardlab.box
+#   vagrant up                          from this folder, in an administrator console
+#   vagrant provision                   the tests again, with the current files
+#   vagrant destroy -f
+#
+# scripts\Invoke-VmTest.ps1 runs all of it, the box replaced after each build.
+#
+# See README.md.
+
+BOX_NAME  = "serardlab/tiny11"
+BOX_FILE  = File.join(__dir__, "box", "tiny11-serardlab.box")
+ARCHIVE   = File.join(__dir__, "work", "repository.zip")
+# The tags to add to the default test run, comma-separated: System, Network, GitHub
+TEST_TAGS = ENV.fetch("SERARDLAB_TEST_TAGS", "System")
+
+# The working copy, zipped on the host when the tests are about to run, or when it is
+# missing: here and not in a trigger, because every command (destroy included) checks
+# first that the file to upload exists
+if (%w[up provision reload].include?(ARGV[0]) || !File.file?(ARCHIVE)) && !$serardlab_archived
+  $serardlab_archived = true
+  script = File.join(__dir__, "New-RepositoryArchive.ps1")
+  ok = system("powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, "-Destination", ARCHIVE)
+  abort "New-RepositoryArchive.ps1 failed." unless ok
+end
+
+Vagrant.configure("2") do |config|
+  config.vm.box     = BOX_NAME
+  # Added from the file built by Packer when missing; after a new build:
+  # vagrant box add serardlab/tiny11 box\tiny11-serardlab.box --force
+  config.vm.box_url = "file:///" + BOX_FILE.tr("\\", "/")
+  config.vm.guest   = :windows
+  config.vm.boot_timeout = 1800
+
+  # The account and WinRM of the test ISO (New-Tiny11TestIso.ps1): HTTP, basic auth
+  config.vm.communicator   = "winrm"
+  config.winrm.username    = "packer"
+  config.winrm.password    = "packer"
+  config.winrm.transport   = :plaintext
+  config.winrm.basic_auth_only = true
+
+  # The Default Switch: DHCP and NAT, as for Packer
+  config.vm.network "public_network", bridge: "Default Switch"
+  # No SMB share: it would ask for the host's credentials; the files go by WinRM
+  config.vm.synced_folder ".", "/vagrant", disabled: true
+
+  config.vm.provider "hyperv" do |h|
+    h.vmname       = "tiny11-vagrant"
+    h.cpus         = 4
+    h.memory       = 8192
+    h.linked_clone = true
+    h.vm_integration_services = { guest_service_interface: true }
+  end
+
+  config.vm.provision "file", source: ARCHIVE, destination: 'C:\Windows\Temp\SErardLab.PoSh.zip'
+  config.vm.provision "shell",
+    path: File.join(__dir__, "provision", "Invoke-RepositoryTests.ps1"),
+    args: ["-Include", TEST_TAGS],
+    privileged: true
+end
