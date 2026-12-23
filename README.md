@@ -35,11 +35,6 @@ disaster recovery and business continuity.
 > It applies software engineering practices to workstation provisioning, including version control, automated testing, disposable test environments and mutation testing.  
 > Originally built to reproduce my own development environment, this project explores how workstation setup can become a repeatable, testable and maintainable engineering process.
 
->> From bare metal to a development-ready Windows workstation.  
->> SErardLab.PoSh automates the provisioning of Windows development workstations, from installation media preparation to developer tools, operating system configuration and source code repositories.  
->> It applies software engineering practices to workstation provisioning, including version control, automated testing, disposable test environments and mutation testing.  
->> Originally built to reproduce my own development environment, this project explores how workstation setup can become a repeatable, testable and maintainable engineering process.
-
 ## Setting up a machine
 
 Setup runs in three phases. Only the first one is manual; the second and third run one after the other from a single command.
