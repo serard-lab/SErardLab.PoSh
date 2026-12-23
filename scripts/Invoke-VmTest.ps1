@@ -20,6 +20,7 @@
     4. packer init, then packer build: the VM installs tiny11 from its answer file, runs
        install.cmd and the whole bootstrap (hours: Windows updates, Visual Studio...),
        then becomes a new Vagrant box. The previous box is kept until the build works.
+       Packer's detailed log goes to test\packer\windows11\logs\packer-<date>.log.
     5. The copies made from the previous box are destroyed (vagrant destroy), and the
        new box replaces it (vagrant box add --force).
     6. vagrant up --provision: a disposable copy of the box gets the working copy of the
@@ -62,8 +63,9 @@
     Runs the Packer build without the VM console.
 
 .PARAMETER OnError
-    What packer build does on error: cleanup (default: deletes the VM), abort (keeps it,
-    to look at it), ask.
+    What packer build does on error: abort (default: keeps the VM, to look at it and to
+    read its Windows Setup logs with test\packer\windows11\Get-VmSetupLog.ps1; the next
+    run removes it), cleanup (deletes it), ask.
 
 .EXAMPLE
     .\scripts\Invoke-VmTest.ps1
@@ -85,7 +87,7 @@ param(
     [switch]$KeepVm,
     [switch]$Headless,
     [ValidateSet('cleanup', 'abort', 'ask')]
-    [string]$OnError = 'cleanup'
+    [string]$OnError = 'abort'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -215,13 +217,29 @@ if (-not $SkipBuild) {
         $arguments = @('build', '-force', "-on-error=$OnError", "-var=box_path=$newBoxPath")
         if ($Headless) { $arguments += '-var=headless=true' }
         $arguments += '.'
+        # Packer's detailed log (PACKER_LOG): what it sent to the VM, WinRM, errors
+        $logFolder = Join-Path $packerDir 'logs'
+        New-Item -ItemType Directory -Path $logFolder -Force | Out-Null
+        $packerLog = Join-Path $logFolder ('packer-{0:yyyyMMdd-HHmmss}.log' -f (Get-Date))
+        $savedLog = $env:PACKER_LOG, $env:PACKER_LOG_PATH
+        $env:PACKER_LOG = '1'
+        $env:PACKER_LOG_PATH = $packerLog
+        Write-Host "Packer log: $packerLog"
         try {
             Invoke-Tool $packer $arguments | Out-Null
             if (-not (Test-Path -LiteralPath $newBox)) { throw "packer build made no box ($newBox)." }
         }
         catch {
             if (Test-Path -LiteralPath $newBox) { Remove-Item -LiteralPath $newBox -Force }
+            Write-Host ''
+            Write-Host "The build failed. Packer log: $packerLog" -ForegroundColor Red
+            if ($OnError -ne 'cleanup') {
+                Write-Host "Windows Setup logs of the VM ${packerVm}: .\test\packer\windows11\Get-VmSetupLog.ps1" -ForegroundColor Red
+            }
             throw
+        }
+        finally {
+            $env:PACKER_LOG, $env:PACKER_LOG_PATH = $savedLog
         }
         $built = $true
     }

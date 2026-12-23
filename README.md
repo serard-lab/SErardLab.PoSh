@@ -343,6 +343,7 @@ Details:
 - `-Drive` forces the target. A drive that does not look like Windows install media is refused, unless `-Force` is given.
 - `-Path` targets a folder instead of a drive: the content of an ISO copied to disk, as [`New-InstallerIso.ps1`](#scriptsnew-installerisops1) does.
 - The first sign-in command is recognized by its description: running the script again updates it, never duplicates it. The rest of `autounattend.xml` (tiny11 settings, for instance) is kept.
+- The `autounattend.xml` of `tiny11maker.ps1` holds a `<component>` (`ConfigureChatAutoInstall`) right under `<unattend>`, outside any `<settings pass>`, which the answer file schema does not allow: the script moves it into the `specialize` pass, where that setting belongs.
 - Before the first change, the original `autounattend.xml` is saved as `autounattend.xml.bak`; an existing backup is never overwritten. If there is no `autounattend.xml`, a minimal one is created, holding only this command.
 - `-SkipAutounattend` leaves `autounattend.xml` alone; `-SkipPowerShell` does not copy PowerShell 7.
 - `-Architecture arm64` (or `x64, arm64`) copies the ARM64 build; `install.cmd` picks the one matching the machine.
@@ -499,7 +500,7 @@ The entry point of the [test VM](#test-vm-a-pc-from-scratch): tests the whole ch
 .\scripts\Invoke-VmTest.ps1 -SkipTests -OnError abort
 ```
 
-`-Headless` runs the build without the VM console.
+`-Headless` runs the build without the VM console. On error the Packer VM is kept (`-OnError abort`): the Packer log is in `test\packer\windows11\logs\`, and [`Get-VmSetupLog.ps1`](test/packer/windows11/README.md#when-it-fails-the-logs) copies the Windows Setup logs from its disk.
 
 ## Tests
 

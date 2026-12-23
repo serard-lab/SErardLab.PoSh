@@ -41,7 +41,6 @@ $packages = [ordered]@{
     'NickeManarin.ScreenToGif'               = '2.43.2'            # installed: 2.43.2.0
     'PlummersSoftwareLLC.TMOG'               = '1.0.0.0'           # installed: 1.1.1.0 (not on winget)
     'Bitwarden.Bitwarden'                    = '2026.11.2'
-    'PlummersSoftwareLLC.TMOG'               = '1.0.0.0'
 
     # --- Browser, communication, office ----------------------------------------------
     'Google.Chrome.EXE'                      = '159.0.8154.108'

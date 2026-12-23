@@ -9,4 +9,5 @@ test/packer/windows11/iso/
 test/packer/windows11/output/
 test/packer/windows11/box/
 test/packer/windows11/.vagrant/
+test/packer/windows11/logs/
 packer_cache/

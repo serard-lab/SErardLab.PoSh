@@ -232,6 +232,13 @@ function Set-Fragment($Parent, [string]$Name, [string]$InnerXml) {
 # Adds a command to a list of ordered commands (RunSynchronous, FirstLogonCommands),
 # first or last, replacing ours if it is already there, then numbers them 1, 2, 3...
 function Add-Command($List, [string]$ItemName, [string]$TextName, [string]$Description, [string]$Text, [switch]$First) {
+    # The longest values Windows Setup accepts: a longer one makes the whole answer file
+    # invalid ("The provided unattend file is not valid", 0x80220005), found only during
+    # the installation
+    $maximum = @{ Path = 259; CommandLine = 1024 }[$TextName]
+    if ($maximum -and $Text.Length -gt $maximum) {
+        throw "The $TextName of '$Description' is $($Text.Length) characters long: Windows Setup accepts $maximum at most."
+    }
     Get-ChildElement $List $ItemName | Where-Object {
         (Get-ChildElement $_ 'Description' | Select-Object -First 1).InnerText -eq $Description
     } | ForEach-Object { [void]$List.RemoveChild($_) }
@@ -353,10 +360,10 @@ Set-Value $setup 'UserData/ProductKey/WillShowUI' 'OnError'
 # translated in localized Windows), UAC
 Set-Value (Get-Component 'specialize' 'Microsoft-Windows-Shell-Setup') 'ComputerName' $ComputerName
 $runList = Get-OrAddElement (Get-Component 'specialize' 'Microsoft-Windows-Deployment') 'RunSynchronous'
+# Kept short: Windows Setup refuses a RunSynchronousCommand Path over 259 characters
 Add-Command $runList 'RunSynchronousCommand' 'Path' 'Packer test VM: local administrator account' (
-    'powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "' +
-    "`$p = ConvertTo-SecureString '$Password' -AsPlainText -Force; " +
-    "New-LocalUser -Name '$UserName' -Password `$p -PasswordNeverExpires -AccountNeverExpires; " +
+    'powershell.exe -NoProfile -Command "' +
+    "New-LocalUser '$UserName' -Password (ConvertTo-SecureString '$Password' -AsPlainText -Force) -PasswordNeverExpires; " +
     "Add-LocalGroupMember -SID S-1-5-32-544 -Member '$UserName'" + '"')
 $uacDescription = 'Packer test VM: UAC elevation without prompt for administrators'
 if ($KeepUacPrompt) {

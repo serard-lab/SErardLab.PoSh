@@ -16,6 +16,7 @@ The scripts that make the ISO are in [`scripts/`](../../../scripts); this folder
 | [`New-Tiny11TestIso.ps1`](New-Tiny11TestIso.ps1) | Makes `iso/tiny11-test.iso` from `iso\tiny11-install.iso` (root of the repository): adds what Windows Setup would ask a person, and WinRM for Packer. |
 | [`windows11.pkr.hcl`](windows11.pkr.hcl) | The Packer template (`hyperv-iso`: generation 2, Secure Boot, TPM); makes the Vagrant box `box/tiny11-serardlab.box`. |
 | [`Vagrantfile`](Vagrantfile) | Disposable copies of the VM, from the box, to run the tests that change the machine (see [Vagrant](#vagrant-the-tests-that-change-the-machine)). |
+| [`Get-VmSetupLog.ps1`](Get-VmSetupLog.ps1) | On the host, when the installation fails: copies the Windows Setup logs (`Panther`) from the disk of the VM Packer kept, and shows their errors. |
 | [`New-RepositoryArchive.ps1`](New-RepositoryArchive.ps1) | On the host: zips the working copy of the repository (`work/repository.zip`) for the Vagrant VM. |
 | [`provision/Test-Tiny11Unattend.ps1`](provision/Test-Tiny11Unattend.ps1) | In the VM, at the first sign-in: checks the answer file used, the install media and the account, and shows what tiny11 removed. |
 | [`provision/Wait-Bootstrap.ps1`](provision/Wait-Bootstrap.ps1) | In the VM: waits for install.cmd and the bootstrap to finish, across the reboots, then lists what they installed. |
@@ -58,11 +59,17 @@ Packer opens the VM console. Then, with nothing to do except step 11 of the boot
 
 Without the box (the export into `output` is still made, and kept): `packer build -except=box .`.
 
-On error, Packer deletes the VM. To keep it and look at what went wrong:
+## When it fails: the logs
 
-```powershell
-.\scripts\Invoke-VmTest.ps1 -OnError abort     # or, by hand: packer build -on-error=ask .
-```
+- **Packer**: `Invoke-VmTest.ps1` writes Packer's detailed log (`PACKER_LOG`) to `logs\packer-<date>.log`, and prints its path. By hand: `$env:PACKER_LOG = '1'; $env:PACKER_LOG_PATH = 'logs\packer.log'; packer build -on-error=abort .`.
+- **Windows Setup**: on error, `Invoke-VmTest.ps1` keeps the VM (`-OnError abort`, the default; the next run removes it). [`Get-VmSetupLog.ps1`](Get-VmSetupLog.ps1) turns it off, mounts its disk read-only, copies `Windows\Panther` (specialize, OOBE, `UnattendGC`: the first sign-in commands), `$WINDOWS.~BT\Sources\Panther` (the copy of Windows to the disk) and `Windows\System32\Sysprep\Panther` into `logs\setup-<date>`, then shows `setuperr.log` and the errors of `setupact.log`:
+
+  ```powershell
+  .\test\packer\windows11\Get-VmSetupLog.ps1 -Force
+  ```
+
+- **An error shown by Windows Setup before its first reboot** (language, disk, edition, "Windows could not parse or process the unattend answer file"): its logs are in the VM's memory, not on the disk, and are lost when the VM is turned off. Read them in the VM console first (Hyper-V Manager, Connect): **Shift+F10** opens a command prompt, then `notepad X:\Windows\Panther\setuperr.log` (and `setupact.log`). The answer file used is `work\media\autounattend.xml`.
+- **After the first sign-in** (`install.cmd`, the bootstrap): the VM is up, Packer's output shows the provisioners; the bootstrap's own output is in the VM console.
 
 ## Variables
 

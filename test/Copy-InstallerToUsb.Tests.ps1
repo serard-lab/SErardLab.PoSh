@@ -112,6 +112,65 @@ Describe 'Copy-InstallerToUsb.ps1 under <HostName>' -ForEach $hosts {
         $text | Should -Match '<HideEULAPage>true</HideEULAPage>'
     }
 
+    It 'moves the component tiny11maker leaves outside any settings pass into the specialize pass' {
+        # tiny11maker's autounattend.xml, abridged
+        [IO.File]::WriteAllText($unattend, @'
+<?xml version="1.0" encoding="utf-8"?>
+<unattend xmlns="urn:schemas-microsoft-com:unattend">
+    <settings pass="oobeSystem">
+        <component name="Microsoft-Windows-Shell-Setup" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
+            <OOBE><HideOnlineAccountScreens>true</HideOnlineAccountScreens></OOBE>
+        </component>
+    </settings>
+    <component name="Microsoft-Windows-Shell-Setup" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
+        <ConfigureChatAutoInstall>false</ConfigureChatAutoInstall>
+    </component>
+    <settings pass="windowsPE">
+        <component name="Microsoft-Windows-Setup" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS" />
+    </settings>
+</unattend>
+'@)
+        $result = Invoke-Copy
+        $result.ExitCode | Should -Be 0 -Because $result.Text
+        $result.Text | Should -Match 'moved into the specialize pass'
+        @(Select-Xml -LiteralPath $unattend -XPath '/u:unattend/u:component' -Namespace $ns).Count | Should -Be 0
+        $moved = @(Select-Xml -LiteralPath $unattend -Namespace $ns `
+            -XPath "/u:unattend/u:settings[@pass='specialize']/u:component[@name='Microsoft-Windows-Shell-Setup']/u:ConfigureChatAutoInstall")
+        $moved.Count | Should -Be 1
+        $moved[0].Node.InnerText | Should -Be 'false'
+        @(Select-Xml -LiteralPath $unattend -XPath "/u:unattend/u:settings[@pass='windowsPE']/u:component" -Namespace $ns).Count | Should -Be 1
+        @(Get-OurCommand).Count | Should -Be 1
+
+        # Run again: nothing left to move
+        $again = Invoke-Copy
+        $again.Text | Should -Not -Match 'moved into the specialize pass'
+        $again.Text | Should -Match 'already up to date'
+    }
+
+    It 'merges the stray component into a specialize component of the same name' {
+        [IO.File]::WriteAllText($unattend, @'
+<?xml version="1.0" encoding="utf-8"?>
+<unattend xmlns="urn:schemas-microsoft-com:unattend">
+    <component name="Microsoft-Windows-Shell-Setup" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
+        <ConfigureChatAutoInstall>false</ConfigureChatAutoInstall>
+        <ComputerName>FROM-STRAY</ComputerName>
+    </component>
+    <settings pass="specialize">
+        <component name="Microsoft-Windows-Shell-Setup" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
+            <ComputerName>KEPT</ComputerName>
+        </component>
+    </settings>
+</unattend>
+'@)
+        $result = Invoke-Copy
+        $result.ExitCode | Should -Be 0 -Because $result.Text
+        $shell = @(Select-Xml -LiteralPath $unattend -Namespace $ns `
+            -XPath "/u:unattend/u:settings[@pass='specialize']/u:component[@name='Microsoft-Windows-Shell-Setup']")
+        $shell.Count | Should -Be 1
+        $shell[0].Node.ComputerName | Should -Be 'KEPT'
+        $shell[0].Node.ConfigureChatAutoInstall | Should -Be 'false'
+    }
+
     It 'writes UTF-8 without BOM, with CRLF line endings' {
         Invoke-Copy | Out-Null
 

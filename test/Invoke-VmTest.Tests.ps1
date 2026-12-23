@@ -22,6 +22,7 @@ BeforeAll {
 Add-Content -LiteralPath $env:FAKE_LOG -Value "packer $($args -join ' ') @$(Split-Path -Leaf (Get-Location).Path)"
 if ($env:FAKE_FAIL -eq "packer $($args[0])") { exit 1 }
 if ($args[0] -eq 'build') {
+    if ($env:PACKER_LOG -eq '1' -and $env:PACKER_LOG_PATH) { Set-Content -LiteralPath $env:PACKER_LOG_PATH -Value 'packer log' }
     $boxPath = ($args | Where-Object { $_ -like '-var=box_path=*' }) -replace '^-var=box_path=', ''
     $file = Join-Path (Get-Location).Path $boxPath
     New-Item -ItemType Directory -Path (Split-Path -Parent $file) -Force | Out-Null
@@ -116,7 +117,7 @@ Describe 'Invoke-VmTest.ps1 under <HostName>' -ForEach $hosts {
             'Update-Tiny11Iso Windows11_Client_x64_fr-fr_26300_9457.iso Professional iso'
             'New-Tiny11TestIso tiny11-install.iso tiny11-test.iso'
             'packer init . @windows11'
-            'packer build -force -on-error=cleanup -var=box_path=box/tiny11-serardlab.new.box . @windows11'
+            'packer build -force -on-error=abort -var=box_path=box/tiny11-serardlab.new.box . @windows11'
             'vagrant destroy -f @windows11 tags='
             "vagrant box add serardlab/tiny11 $box --force @windows11 tags="
             'vagrant up --provision --provider hyperv @windows11 tags=System'
@@ -124,6 +125,7 @@ Describe 'Invoke-VmTest.ps1 under <HostName>' -ForEach $hosts {
         )
         (Get-Content -LiteralPath $box) | Should -Be 'new box'
         Test-Path -LiteralPath (Join-Path $packerDir 'box\tiny11-serardlab.new.box') | Should -BeFalse
+        @(Get-ChildItem -LiteralPath (Join-Path $packerDir 'logs') -Filter 'packer-*.log').Count | Should -Be 1
         $result.Text | Should -Match 'Done in'
     }
 
@@ -172,6 +174,8 @@ Describe 'Invoke-VmTest.ps1 under <HostName>' -ForEach $hosts {
         $result = Invoke-VmTestScript $root $Exe -Environment @{ FAKE_FAIL = 'packer build' }
         $result.ExitCode | Should -Be 1
         $result.Text | Should -Match 'packer build failed'
+        $result.Text | Should -Match 'Packer log: .*packer-\d{8}-\d{6}\.log'
+        $result.Text | Should -Match 'Get-VmSetupLog\.ps1'
         Get-Call $root | Where-Object { $_ -like 'vagrant*' } | Should -BeNullOrEmpty
         (Get-Content -LiteralPath $box) | Should -Be 'old box'
         Test-Path -LiteralPath (Join-Path $packerDir 'box\tiny11-serardlab.new.box') | Should -BeFalse
@@ -214,10 +218,10 @@ Describe 'Invoke-VmTest.ps1 under <HostName>' -ForEach $hosts {
     }
 
     It 'with -SkipTests, adds the new box without running the tests; -Headless and -OnError go to packer build' {
-        $result = Invoke-VmTestScript $root $Exe -Arguments '-SkipTests -Headless -OnError abort'
+        $result = Invoke-VmTestScript $root $Exe -Arguments '-SkipTests -Headless -OnError cleanup'
         $result.ExitCode | Should -Be 0 -Because $result.Text
         $calls = Get-Call $root
-        $calls | Should -Contain 'packer build -force -on-error=abort -var=box_path=box/tiny11-serardlab.new.box -var=headless=true . @windows11'
+        $calls | Should -Contain 'packer build -force -on-error=cleanup -var=box_path=box/tiny11-serardlab.new.box -var=headless=true . @windows11'
         $calls[-1] | Should -Be "vagrant box add serardlab/tiny11 $box --force @windows11 tags="
         $calls | Where-Object { $_ -like 'vagrant up*' } | Should -BeNullOrEmpty
     }

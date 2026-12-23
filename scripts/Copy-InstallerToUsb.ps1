@@ -254,6 +254,36 @@ else {
     $doc.LoadXml("<?xml version=`"1.0`" encoding=`"utf-8`"?><unattend xmlns=`"$unattendNs`" />")
 }
 
+# tiny11maker's answer file has a <component> right under <unattend>, outside any
+# <settings pass>, which the answer file schema does not allow. Its setting
+# (ConfigureChatAutoInstall of Microsoft-Windows-Shell-Setup) belongs to the specialize
+# pass: the component goes there, merged with one of the same name.
+$stray = @(Get-ChildElement $doc.DocumentElement 'component')
+if ($stray.Count -gt 0) {
+    $specialize = Get-ChildElement $doc.DocumentElement 'settings' |
+        Where-Object { $_.GetAttribute('pass') -eq 'specialize' } | Select-Object -First 1
+    if (-not $specialize) {
+        $specialize = Add-Element $doc.DocumentElement 'settings'
+        $specialize.SetAttribute('pass', 'specialize')
+    }
+    foreach ($component in $stray) {
+        [void]$doc.DocumentElement.RemoveChild($component)
+        $name = $component.GetAttribute('name')
+        $same = Get-ChildElement $specialize 'component' |
+            Where-Object { $_.GetAttribute('name') -eq $name } | Select-Object -First 1
+        if (-not $same) {
+            [void]$specialize.AppendChild($component)
+        }
+        else {
+            # Its settings, unless the specialize component already has them
+            foreach ($child in @($component.ChildNodes | Where-Object { $_.NodeType -eq 'Element' })) {
+                if (-not (Get-ChildElement $same $child.LocalName)) { [void]$same.AppendChild($child) }
+            }
+        }
+        Write-Host "[+] <component name=`"$name`"> was outside any <settings pass>: moved into the specialize pass."
+    }
+}
+
 # <settings pass="oobeSystem">
 $settings = Get-ChildElement $doc.DocumentElement 'settings' |
     Where-Object { $_.GetAttribute('pass') -eq 'oobeSystem' } | Select-Object -First 1
