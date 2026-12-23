@@ -1,20 +1,27 @@
-# SErardLab.PoSh
-<!-- markdownlint-disable MD033 -->
-<p align="center">
-  <picture>
-    <source
-      media="(prefers-color-scheme: dark)"
-      srcset="./icons/SErardLab.PoSh-dark.svg">
-    <img
-      src="./icons/SErardLab.PoSh-light.svg"
-      width="600"
-      alt="SErardLab.PoSh">
-  </picture>
-</p>
 
-<h3 align="center">
-  Hardware changes. Your setup lives on.
-</h3>
+<!-- markdownlint-disable MD033 -->
+
+<picture>
+  <source
+    media="(prefers-color-scheme: dark)"
+    srcset="./icons/SErardLab.PoSh-banner-dark.webp">
+  <img
+    src="./icons/SErardLab.PoSh-banner-light.webp"
+    width="100%"
+    alt="SErardLab.PoSh — Hardware changes. Your setup lives on.">
+</picture>
+
+## Windows Workstation-as-Code
+
+Your hardware is replaceable.
+Your development environment is a version-controlled asset.
+
+SErardLab.PoSh automates the provisioning of Windows development
+workstations, from installation media preparation to a fully
+configured development environment.
+
+Built for developer productivity, reproducibility,
+disaster recovery and business continuity.
 
 <p align="center">
   Windows Workstation-as-Code.<br>
