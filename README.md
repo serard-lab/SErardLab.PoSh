@@ -8,9 +8,91 @@
 
 PowerShell scripts to set up a Windows machine.
 
+>> From bare metal to a development-ready Windows workstation.  
+>> SErardLab.PoSh automates the provisioning of Windows development workstations, from installation media preparation to developer tools, operating system configuration and source code repositories.  
+>> It applies software engineering practices to workstation provisioning, including version control, automated testing, disposable test environments and mutation testing.  
+>> Originally built to reproduce my own development environment, this project explores how workstation setup can become a repeatable, testable and maintainable engineering process.
+
 ## Setting up a machine
 
 Setup runs in three phases. Only the first one is manual; the second and third run one after the other from a single command.
+
+```mermaid
+flowchart TD
+    subgraph P0["Preparation: the USB drive (once per Windows 11 release)"]
+        MSISO[/"Windows 11 ISO of Microsoft"/]
+        U11["Update-Tiny11Iso.ps1 -WriteUsb"]
+        GT["Get-Tiny11Tools.ps1"]
+        NT["New-Tiny11Iso.ps1"]
+        NI["New-InstallerIso.ps1"]
+        TI["Test-InstallIso.ps1"]
+        WU["Write-IsoToUsb.ps1"]
+        CU["Copy-InstallerToUsb.ps1"]
+        USB[("USB drive<br/>install.cmd + PowerShell 7 zip")]
+
+        MSISO -- "iso\" --> U11
+        U11 -- "1. downloads Rufus, tiny11maker, oscdimg" --> GT
+        GT -- "2. tools in iso\" --> NT
+        NT -- "3. iso\tiny11.iso" --> NI
+        NI -- "4. iso\tiny11-install.iso" --> TI
+        TI -- "5. ISO checked" --> WU
+        WU -- "writes with Rufus" --> USB
+        CU -. "existing drive: copies install.cmd,<br/>pwsh zip, edits autounattend.xml" .-> USB
+    end
+
+    subgraph P1["Phase 1: install Windows (manual)"]
+        WIN["Install Windows 10/11 or tiny11<br/>administrator account + Internet"]
+    end
+
+    subgraph P2["Phase 2: PowerShell 7, then Windows updates"]
+        IC["install.cmd"]
+        IRM["irm .../bootstrap.ps1 | iex"]
+        BS["bootstrap.ps1"]
+        PWSH["PowerShell 7 installed<br/>bootstrap restarts under pwsh"]
+        UW["Update-Windows.ps1"]
+        RB{"Reboot needed?"}
+        TASK["Scheduled task<br/>\SErardLab.PoSh\Resume-WindowsUpdate"]
+
+        IC -- "downloads latest" --> BS
+        IRM -. "without the drive" .-> BS
+        BS -- "step 1/13: pwsh" --> PWSH
+        PWSH -- "step 2/13" --> UW
+        UW --> RB
+        RB -- "yes: reboot, sign in" --> TASK
+        TASK -- "resumes the bootstrap" --> UW
+    end
+
+    subgraph P3["Phase 3: installation and configuration"]
+        S3["Enable-WindowsLongPaths.ps1<br/>Enable-WindowsPerformanceMode.ps1<br/>Enable-WindowsHibernation.ps1"]
+        WG["winget<br/>Repair-WinGetPackageManager"]
+        S5["Install-WingetApps.ps1"]
+        S6["Install-VSCodeExtensions.ps1"]
+        S7["Set-StartPins.ps1"]
+        S8["Set-TaskbarLinks.ps1"]
+        S9["Register-StartupApps.ps1"]
+        S10["Initialize-Git.ps1"]
+        S11["Initialize-GitHub.ps1<br/>(device code: needs you)"]
+        S12["Clone-Repositories.ps1"]
+        S13["Fix-WindowsDefender.ps1"]
+
+        S3 -- "4/13" --> WG
+        WG -- "5/13 software" --> S5
+        S5 -- "6/13 extensions" --> S6
+        S6 -- "7/13 Start menu" --> S7
+        S7 -- "8/13 taskbar" --> S8
+        S8 -- "9/13 startup tasks" --> S9
+        S9 -- "10/13 git config" --> S10
+        S10 -- "11/13 gh + SSH" --> S11
+        S11 -- "12/13 into C:\code" --> S12
+        S12 -- "13/13 exclusions" --> S13
+    end
+
+    USB -- "boot the machine" --> WIN
+    WIN -- "sign in, double-click D:\install.cmd" --> IC
+    WIN -. "or admin Windows PowerShell" .-> IRM
+    RB -- "no: up to date<br/>step 3/13" --> S3
+    S13 --> DONE(["Sign in again: workstation ready"])
+```
 
 ### Preparation: the USB drive
 
@@ -29,6 +111,7 @@ With tiny11, at each new Windows 11 release: download the Windows 11 ISO of Micr
 .\scripts\Test-InstallIso.ps1 .\iso\tiny11-install.iso -Installer  # checks an ISO or a drive
 .\scripts\Write-IsoToUsb.ps1                        # -> USB drive, with Rufus
 ```
+
  The [test VM](#test-vm-a-pc-from-scratch) installs that same `iso\tiny11-install.iso`.
 
 On a drive you already have, copy [`install.cmd`](install.cmd) to the root of the USB drive you use to install Windows (for example `D:\install.cmd`). [`Copy-InstallerToUsb.ps1`](#scriptscopy-installertousbps1) does it for you, finds the drive on its own, also copies PowerShell 7 to the drive, and edits the drive's `autounattend.xml` so that the setup starts by itself at the first sign-in:
